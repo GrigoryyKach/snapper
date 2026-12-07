@@ -17,6 +17,7 @@ use crate::geom::*;
 use crate::i18n::{self, Lang};
 use crate::raster;
 use crate::strings;
+use crate::toolicons::{self, Glyph};
 use ab_glyph::FontArc;
 use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Event, FontId, Key, Painter, Pos2, Rect as ERect, Stroke, StrokeKind, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
@@ -903,92 +904,56 @@ impl App {
     }
 
     fn draw_icon(&self, painter: &Painter, btn: Btn, r: ERect, c: u32) {
-        let k = 22.0 / 24.0;
+        let k = 22.0 / toolicons::GRID;
         let o = r.center() - vec2(11.0, 11.0);
         let p = |x: f32, y: f32| pos2(o.x + x * k, o.y + y * k);
-        let lw = 1.8;
-        let stroke = Stroke::new(lw, col(c));
-        let line = |a: (f32, f32), b: (f32, f32), w: f32| {
-            painter.line_segment([p(a.0, a.1), p(b.0, b.1)], Stroke::new(w, col(c)));
-            painter.circle_filled(p(a.0, a.1), w / 2.0, col(c));
-            painter.circle_filled(p(b.0, b.1), w / 2.0, col(c));
-        };
-        let wings = |tip: (f32, f32), from: (f32, f32), len: f32| {
-            let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
-            let l = (dx * dx + dy * dy).sqrt().max(0.001);
-            let (ux, uy) = (dx / l, dy / l);
-            for sign in [-1.0f32, 1.0] {
-                let ang = 0.62f32 * sign;
-                let (cs, sn) = (ang.cos(), ang.sin());
-                let (vx, vy) = (-(ux * cs - uy * sn), -(ux * sn + uy * cs));
-                line(tip, (tip.0 + vx * len, tip.1 + vy * len), lw);
-            }
-        };
-        match btn {
-            Btn::Tool(Tool::Move) => {
-                line((12.0, 3.0), (12.0, 21.0), lw);
-                line((3.0, 12.0), (21.0, 12.0), lw);
-                wings((12.0, 3.0), (12.0, 9.0), 4.0);
-                wings((12.0, 21.0), (12.0, 15.0), 4.0);
-                wings((3.0, 12.0), (9.0, 12.0), 4.0);
-                wings((21.0, 12.0), (15.0, 12.0), 4.0);
-            }
-            Btn::Tool(Tool::Pen) => {
-                line((8.0, 16.0), (17.5, 6.5), 3.6);
-                painter.add(egui::Shape::convex_polygon(vec![p(4.0, 20.0), p(5.6, 14.6), p(9.4, 18.4)], col(c), Stroke::NONE));
-            }
-            Btn::Tool(Tool::Arrow) => {
-                line((5.0, 19.0), (16.0, 8.0), lw);
-                painter.add(egui::Shape::convex_polygon(vec![p(19.5, 4.5), p(19.5, 12.0), p(12.0, 4.5)], col(c), Stroke::NONE));
-            }
-            Btn::Tool(Tool::Rect) => {
-                painter.rect_stroke(ERect::from_min_max(p(4.5, 6.5), p(19.5, 17.5)), 0.0, stroke, StrokeKind::Middle);
-            }
-            Btn::Tool(Tool::Fill) => {
-                painter.rect_filled(ERect::from_min_max(p(4.0, 6.0), p(20.0, 18.0)), 2.0, col(c));
-            }
-            Btn::Tool(Tool::Text) => {
-                line((6.0, 6.5), (18.0, 6.5), lw * 1.15);
-                line((12.0, 6.5), (12.0, 19.0), lw * 1.15);
-                line((9.5, 19.0), (14.5, 19.0), lw * 1.15);
-            }
+        let glyph = match btn {
+            Btn::Tool(Tool::Move) => Glyph::Move,
+            Btn::Tool(Tool::Pen) => Glyph::Pen,
+            Btn::Tool(Tool::Arrow) => Glyph::ArrowUpRight,
+            Btn::Tool(Tool::Rect) => Glyph::Square,
+            Btn::Tool(Tool::Fill) => Glyph::PaintBucket,
+            Btn::Tool(Tool::Text) => Glyph::Type,
             Btn::Color => {
+                // Not an icon: the current colour as a disc.
                 painter.circle_filled(p(12.0, 12.0), 8.0 * k, col(self.color));
-                painter.circle_stroke(p(12.0, 12.0), 8.0 * k, Stroke::new(lw, Color32::WHITE));
+                painter.circle_stroke(p(12.0, 12.0), 8.0 * k, Stroke::new(toolicons::STROKE * k, Color32::WHITE));
+                return;
             }
-            Btn::Undo => {
-                let mut prev = None;
-                let mut first = None;
-                for n in 0..=16 {
-                    let th = (150.0f32 - n as f32 * 11.0).to_radians();
-                    let q = (12.0 + 6.5 * th.cos(), 14.0 - 6.5 * th.sin());
-                    if let Some(a) = prev {
-                        line(a, q, lw);
-                    } else {
-                        first = Some(q);
+            Btn::Undo => Glyph::Undo2,
+            Btn::Copy => Glyph::Copy,
+            Btn::Save => Glyph::Download,
+            Btn::Close => Glyph::X,
+        };
+        // The Lucide shapes, stroked 2 grid units wide with round caps and joins (see toolicons.rs).
+        let lw = toolicons::STROKE * k;
+        let color = col(c);
+        for (pts, closed) in toolicons::polylines(glyph) {
+            let pts: Vec<Pos2> = pts.iter().map(|q| p(q.0, q.1)).collect();
+            if pts.len() < 2 {
+                continue;
+            }
+            // Round caps on open ends and round joins at corners: a disc of the line width there.
+            let n = pts.len();
+            for i in 0..n {
+                let (prev, next) = if *closed {
+                    (Some(pts[(i + n - 1) % n]), Some(pts[(i + 1) % n]))
+                } else {
+                    (if i > 0 { Some(pts[i - 1]) } else { None }, if i + 1 < n { Some(pts[i + 1]) } else { None })
+                };
+                let corner = match (prev, next) {
+                    (Some(a), Some(b)) => {
+                        let (u, v) = ((pts[i] - a).normalized(), (b - pts[i]).normalized());
+                        u.dot(v) < 0.95
                     }
-                    prev = Some(q);
+                    _ => true,
+                };
+                if corner {
+                    painter.circle_filled(pts[i], lw / 2.0, color);
                 }
-                if let Some(f) = first {
-                    wings(f, (f.0 + 1.6, f.1 - 3.0), 4.8);
-                }
             }
-            Btn::Copy => {
-                painter.rect_stroke(ERect::from_min_max(p(8.5, 4.5), p(19.5, 15.5)), 2.0, stroke, StrokeKind::Middle);
-                painter.rect_filled(ERect::from_min_max(p(4.5, 8.5), p(15.5, 19.5)), 2.0, col(BAR_BG));
-                painter.rect_stroke(ERect::from_min_max(p(4.5, 8.5), p(15.5, 19.5)), 2.0, stroke, StrokeKind::Middle);
-            }
-            Btn::Save => {
-                line((12.0, 4.0), (12.0, 14.5), lw);
-                wings((12.0, 15.0), (12.0, 9.0), 4.6);
-                line((5.0, 14.0), (5.0, 19.5), lw);
-                line((5.0, 19.5), (19.0, 19.5), lw);
-                line((19.0, 19.5), (19.0, 14.0), lw);
-            }
-            Btn::Close => {
-                line((6.0, 6.0), (18.0, 18.0), lw);
-                line((18.0, 6.0), (6.0, 18.0), lw);
-            }
+            let stroke = Stroke::new(lw, color);
+            painter.add(if *closed { egui::Shape::closed_line(pts, stroke) } else { egui::Shape::line(pts, stroke) });
         }
     }
 

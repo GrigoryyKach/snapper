@@ -5,7 +5,9 @@ draw on it if you like, and copy or save the result. One executable, no dependen
 
 Written in Rust. The resident process is plain Win32 (hidden window, tray icon, global hotkey) and draws the capture overlay with
 Direct2D, so it stays small and fast. The settings window is the same exe started with `--settings` and uses eframe/egui with the
-NIMVORO suite look (`src/theme.rs`, `src/i18n.rs`, `src/nimvoro.rs`, copied from `../random_wheel` unchanged).
+NIMVORO suite look (`src/theme.rs`, `src/lucide.rs`, `src/i18n.rs`, `src/nimvoro.rs`, copied from `../random_wheel` unchanged).
+
+Interface icons are from [Lucide](https://lucide.dev) (ISC licence, `assets/fonts/LICENSE-lucide.txt`): `assets/fonts/lucide.ttf` is the official `lucide-static` 1.88.0 font cut down to the glyphs in use (`tools/subset_lucide.py`) and serves the settings window. The on-screen toolbar is not egui, so `src/toolicons.rs` keeps the original `lucide-static` 1.88.0 SVG shapes of its icons and converts them to lines and arcs for Direct2D (Windows) and the painter (Linux).
 
 On Linux the same app is built from a second backend (`*_linux.rs`): the capture comes from X11 (`GetImage`, RandR) or the Wayland
 screenshot portal, the overlay is an egui window (`Snapper --overlay`, started by the resident process), annotations are drawn

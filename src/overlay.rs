@@ -9,6 +9,7 @@ use crate::geom::*;
 use crate::i18n::Lang;
 use crate::render::*;
 use crate::strings;
+use crate::toolicons::{self, Glyph};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -1583,156 +1584,7 @@ impl Session {
     }
 
     unsafe fn draw_toolbar(&self, gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, tb: &Toolbar) {
-        let s = tb.scale;
-        let b = &pen.brush;
-        let rr = D2D1_ROUNDED_RECT { rect: rect_f(&tb.rect), radiusX: 16.0 * s, radiusY: 16.0 * s };
-        b.SetColor(&colorf(BAR_BG, 0.97));
-        rt.FillRoundedRectangle(&rr, b);
-        b.SetColor(&colorf(BAR_LINE, 1.0));
-        let inset = D2D1_ROUNDED_RECT { rect: rf(rr.rect.left + 0.5, rr.rect.top + 0.5, rr.rect.right - 0.5, rr.rect.bottom - 0.5), radiusX: rr.radiusX, radiusY: rr.radiusY };
-        rt.DrawRoundedRectangle(&inset, b, 1.0, None);
-        // separator
-        b.SetColor(&colorf(BAR_LINE, 1.0));
-        if tb.sep_x > tb.rect.l {
-            rt.DrawLine(p2((tb.sep_x as f32 + 0.5, tb.rect.t as f32 + 12.0 * s)), p2((tb.sep_x as f32 + 0.5, tb.rect.b as f32 - 12.0 * s)), b, 1.0, None);
-        }
-        for (btn, r) in &tb.buttons {
-            let active = *btn == Btn::Tool(self.tool);
-            let hover = self.hover == Some(*btn);
-            if active || hover {
-                let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: 8.0 * s, radiusY: 8.0 * s };
-                b.SetColor(&colorf(if active { BTN_ACTIVE } else { BTN_HOVER }, 1.0));
-                rt.FillRoundedRectangle(&rr, b);
-            }
-            let disabled = *btn == Btn::Undo && self.anns.is_empty();
-            let col = if disabled { ICON_OFF } else if active { ACCENT } else { ICON };
-            self.draw_icon(gfx, rt, pen, *btn, r, s, col);
-        }
-    }
-
-    unsafe fn draw_icon(&self, gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, btn: Btn, r: &Rect, s: f32, col: u32) {
-        let b = &pen.brush;
-        let k = 22.0 * s / 24.0;
-        let (ox, oy) = (r.center().x as f32 - 11.0 * s, r.center().y as f32 - 11.0 * s);
-        let p = |x: f32, y: f32| v2(ox + x * k, oy + y * k);
-        let lw = 1.8 * s.max(1.0);
-        b.SetColor(&colorf(col, 1.0));
-        let line = |a: (f32, f32), c: (f32, f32), w: f32| rt.DrawLine(p(a.0, a.1), p(c.0, c.1), b, w, &pen.round);
-        let wings = |tip: (f32, f32), from: (f32, f32), len: f32| {
-            let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
-            let l = (dx * dx + dy * dy).sqrt().max(0.001);
-            let (ux, uy) = (dx / l, dy / l);
-            for sign in [-1.0f32, 1.0] {
-                let ang = 0.62f32 * sign;
-                let (c, sn) = (ang.cos(), ang.sin());
-                let (vx, vy) = (-(ux * c - uy * sn), -(ux * sn + uy * c));
-                rt.DrawLine(p(tip.0, tip.1), p(tip.0 + vx * len, tip.1 + vy * len), b, lw, &pen.round);
-            }
-        };
-        let tri = |a: (f32, f32), c: (f32, f32), d: (f32, f32)| {
-            if let Ok(g) = gfx.d2d.CreatePathGeometry() {
-                if let Ok(sink) = g.Open() {
-                    sink.BeginFigure(p(a.0, a.1), D2D1_FIGURE_BEGIN_FILLED);
-                    sink.AddLine(p(c.0, c.1));
-                    sink.AddLine(p(d.0, d.1));
-                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                    let _ = sink.Close();
-                    rt.FillGeometry(&g, b, None);
-                }
-            }
-        };
-        match btn {
-            Btn::Tool(Tool::Move) => {
-                line((12.0, 3.0), (12.0, 21.0), lw);
-                line((3.0, 12.0), (21.0, 12.0), lw);
-                wings((12.0, 3.0), (12.0, 9.0), 4.0);
-                wings((12.0, 21.0), (12.0, 15.0), 4.0);
-                wings((3.0, 12.0), (9.0, 12.0), 4.0);
-                wings((21.0, 12.0), (15.0, 12.0), 4.0);
-            }
-            Btn::Tool(Tool::Pen) => {
-                line((8.0, 16.0), (17.5, 6.5), 3.6 * s.max(1.0));
-                tri((4.0, 20.0), (5.6, 14.6), (9.4, 18.4));
-            }
-            Btn::Tool(Tool::Arrow) => {
-                line((5.0, 19.0), (16.0, 8.0), lw);
-                tri((19.5, 4.5), (19.5, 12.0), (12.0, 4.5));
-            }
-            Btn::Tool(Tool::Rect) => {
-                rt.DrawRectangle(&rf(ox + 4.5 * k, oy + 6.5 * k, ox + 19.5 * k, oy + 17.5 * k), b, lw, None);
-            }
-            Btn::Tool(Tool::Fill) => {
-                let rr = D2D1_ROUNDED_RECT { rect: rf(ox + 4.0 * k, oy + 6.0 * k, ox + 20.0 * k, oy + 18.0 * k), radiusX: 2.0 * k, radiusY: 2.0 * k };
-                rt.FillRoundedRectangle(&rr, b);
-            }
-            Btn::Tool(Tool::Text) => {
-                line((6.0, 6.5), (18.0, 6.5), lw * 1.15);
-                line((12.0, 6.5), (12.0, 19.0), lw * 1.15);
-                line((9.5, 19.0), (14.5, 19.0), lw * 1.15);
-            }
-            Btn::Color => {
-                b.SetColor(&colorf(self.color, 1.0));
-                let c = p(12.0, 12.0);
-                rt.FillEllipse(&D2D1_ELLIPSE { point: c, radiusX: 8.0 * k, radiusY: 8.0 * k }, b);
-                b.SetColor(&colorf(0xffffff, 1.0));
-                rt.DrawEllipse(&D2D1_ELLIPSE { point: c, radiusX: 8.0 * k, radiusY: 8.0 * k }, b, lw, None);
-            }
-            Btn::Start => {
-                b.SetColor(&colorf(ACCENT, 1.0));
-                tri((8.0, 5.0), (8.0, 19.0), (19.5, 12.0));
-            }
-            Btn::Scroll => {
-                line((7.0, 4.0), (17.0, 4.0), lw);
-                line((12.0, 4.5), (12.0, 18.5), lw);
-                wings((12.0, 20.0), (12.0, 13.0), 5.2);
-            }
-            Btn::Undo => {
-                let mut prev = None;
-                let mut first = None;
-                for n in 0..=16 {
-                    let th = (150.0f32 - n as f32 * 11.0).to_radians();
-                    let pt = (12.0 + 6.5 * th.cos(), 14.0 - 6.5 * th.sin());
-                    if let Some(q) = prev {
-                        line(q, pt, lw);
-                    } else {
-                        first = Some(pt);
-                    }
-                    prev = Some(pt);
-                }
-                if let Some(f) = first {
-                    // arrowhead at the start of the arc pointing back along it
-                    wings(f, (f.0 + 1.6, f.1 - 3.0), 4.8);
-                }
-            }
-            Btn::Copy => {
-                let rr = |l: f32, t: f32, r2: f32, b2: f32| D2D1_ROUNDED_RECT { rect: rf(ox + l * k, oy + t * k, ox + r2 * k, oy + b2 * k), radiusX: 2.0 * k, radiusY: 2.0 * k };
-                rt.DrawRoundedRectangle(&rr(8.5, 4.5, 19.5, 15.5), b, lw, None);
-                b.SetColor(&colorf(BAR_BG, 1.0));
-                rt.FillRoundedRectangle(&rr(4.5, 8.5, 15.5, 19.5), b);
-                b.SetColor(&colorf(col, 1.0));
-                rt.DrawRoundedRectangle(&rr(4.5, 8.5, 15.5, 19.5), b, lw, None);
-            }
-            Btn::CopyText => {
-                // crop corners around two lines of text
-                for (cx, cy, dx, dy) in [(4.0f32, 4.0f32, 1.0f32, 1.0f32), (20.0, 4.0, -1.0, 1.0), (4.0, 20.0, 1.0, -1.0), (20.0, 20.0, -1.0, -1.0)] {
-                    line((cx, cy), (cx + 4.5 * dx, cy), lw);
-                    line((cx, cy), (cx, cy + 4.5 * dy), lw);
-                }
-                line((8.5, 10.0), (15.5, 10.0), lw);
-                line((8.5, 14.0), (13.0, 14.0), lw);
-            }
-            Btn::Save => {
-                line((12.0, 4.0), (12.0, 14.5), lw);
-                wings((12.0, 15.0), (12.0, 9.0), 4.6);
-                line((5.0, 14.0), (5.0, 19.5), lw);
-                line((5.0, 19.5), (19.0, 19.5), lw);
-                line((19.0, 19.5), (19.0, 14.0), lw);
-            }
-            Btn::Close => {
-                line((6.0, 6.0), (18.0, 18.0), lw);
-                line((18.0, 6.0), (6.0, 18.0), lw);
-            }
-        }
+        draw_toolbar_bar(gfx, rt, pen, tb, self.tool, self.hover, self.anns.is_empty(), self.color);
     }
 
     unsafe fn draw_tooltip(&self, gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, tb: &Toolbar, btn: Btn) {
@@ -1906,6 +1758,87 @@ fn items(kit: Kit) -> Vec<Option<Btn>> {
     v
 }
 
+/// The toolbar: background, separator and the buttons. `tool` is the active tool, `hover` the button under the
+/// pointer, `undo_off` greys Undo out, `color` is the current drawing colour (the disc of the colour button).
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_toolbar_bar(gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, tb: &Toolbar, tool: Tool, hover: Option<Btn>, undo_off: bool, color: u32) {
+    let s = tb.scale;
+    let b = &pen.brush;
+    let rr = D2D1_ROUNDED_RECT { rect: rect_f(&tb.rect), radiusX: 16.0 * s, radiusY: 16.0 * s };
+    b.SetColor(&colorf(BAR_BG, 0.97));
+    rt.FillRoundedRectangle(&rr, b);
+    b.SetColor(&colorf(BAR_LINE, 1.0));
+    let inset = D2D1_ROUNDED_RECT { rect: rf(rr.rect.left + 0.5, rr.rect.top + 0.5, rr.rect.right - 0.5, rr.rect.bottom - 0.5), radiusX: rr.radiusX, radiusY: rr.radiusY };
+    rt.DrawRoundedRectangle(&inset, b, 1.0, None);
+    // separator
+    b.SetColor(&colorf(BAR_LINE, 1.0));
+    if tb.sep_x > tb.rect.l {
+        rt.DrawLine(p2((tb.sep_x as f32 + 0.5, tb.rect.t as f32 + 12.0 * s)), p2((tb.sep_x as f32 + 0.5, tb.rect.b as f32 - 12.0 * s)), b, 1.0, None);
+    }
+    for (btn, r) in &tb.buttons {
+        let active = *btn == Btn::Tool(tool);
+        let hover = hover == Some(*btn);
+        if active || hover {
+            let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: 8.0 * s, radiusY: 8.0 * s };
+            b.SetColor(&colorf(if active { BTN_ACTIVE } else { BTN_HOVER }, 1.0));
+            rt.FillRoundedRectangle(&rr, b);
+        }
+        let disabled = *btn == Btn::Undo && undo_off;
+        let col = if disabled { ICON_OFF } else if active { ACCENT } else { ICON };
+        draw_icon(gfx, rt, pen, *btn, r, s, col, color);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_icon(gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, btn: Btn, r: &Rect, s: f32, col: u32, cur_color: u32) {
+    let b = &pen.brush;
+    let k = 22.0 * s / toolicons::GRID;
+    let (ox, oy) = (r.center().x as f32 - 11.0 * s, r.center().y as f32 - 11.0 * s);
+    let p = |x: f32, y: f32| v2(ox + x * k, oy + y * k);
+    b.SetColor(&colorf(col, 1.0));
+    let glyph = match btn {
+        Btn::Tool(Tool::Move) => Glyph::Move,
+        Btn::Tool(Tool::Pen) => Glyph::Pen,
+        Btn::Tool(Tool::Arrow) => Glyph::ArrowUpRight,
+        Btn::Tool(Tool::Rect) => Glyph::Square,
+        Btn::Tool(Tool::Fill) => Glyph::PaintBucket,
+        Btn::Tool(Tool::Text) => Glyph::Type,
+        Btn::Color => {
+            // Not an icon: the current colour as a disc.
+            b.SetColor(&colorf(cur_color, 1.0));
+            let c = p(12.0, 12.0);
+            rt.FillEllipse(&D2D1_ELLIPSE { point: c, radiusX: 8.0 * k, radiusY: 8.0 * k }, b);
+            b.SetColor(&colorf(0xffffff, 1.0));
+            rt.DrawEllipse(&D2D1_ELLIPSE { point: c, radiusX: 8.0 * k, radiusY: 8.0 * k }, b, toolicons::STROKE * k, None);
+            return;
+        }
+        Btn::Start => {
+            b.SetColor(&colorf(ACCENT, 1.0));
+            Glyph::Play
+        }
+        Btn::Scroll => Glyph::ArrowDownFromLine,
+        Btn::Undo => Glyph::Undo2,
+        Btn::Copy => Glyph::Copy,
+        Btn::CopyText => Glyph::ScanText,
+        Btn::Save => Glyph::Download,
+        Btn::Close => Glyph::X,
+    };
+    // The Lucide shapes, stroked 2 grid units wide with round caps and joins (see toolicons.rs).
+    let lw = toolicons::STROKE * k;
+    for (pts, closed) in toolicons::polylines(glyph) {
+        let Some(first) = pts.first() else { continue };
+        let Ok(g) = gfx.d2d.CreatePathGeometry() else { continue };
+        let Ok(sink) = g.Open() else { continue };
+        sink.BeginFigure(p(first.0, first.1), D2D1_FIGURE_BEGIN_HOLLOW);
+        for q in &pts[1..] {
+            sink.AddLine(p(q.0, q.1));
+        }
+        sink.EndFigure(if *closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+        let _ = sink.Close();
+        rt.DrawGeometry(&g, b, lw, &pen.round);
+    }
+}
+
 struct Metrics {
     pad: i32,
     btn: i32,
@@ -2025,6 +1958,69 @@ mod tests {
         // buttons do not overlap
         for pair in tb.buttons.windows(2) {
             assert!(pair[0].1.r <= pair[1].1.l);
+        }
+    }
+
+    /// Renders the toolbar offscreen (a WIC bitmap, nothing on screen, no capture of the screen) over a
+    /// synthetic backdrop at 100, 125 and 150 % and writes `toolbar-<scale>-<state>.png` into
+    /// `SNAPPER_ICON_SHOT_DIR`. Skipped when the variable is not set.
+    #[test]
+    fn toolbar_offscreen() {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        use windows::Win32::Graphics::Imaging::{GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, WICBitmapLockRead, WICRect};
+        let Ok(dir) = std::env::var("SNAPPER_ICON_SHOT_DIR") else { return };
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let gfx = Gfx::new().unwrap();
+        // (file name part, kit, active tool, hovered button, nothing to undo)
+        let states = [
+            ("pen", Kit::Full, Tool::Pen, None, false),
+            ("move", Kit::Full, Tool::Move, Some(Btn::Copy), true),
+            ("start", Kit::Start, Tool::Move, Some(Btn::Start), true),
+        ];
+        for scale in [1.0f32, 1.25, 1.5] {
+            for (name, kit, tool, hover, undo_off) in states {
+                let (tw, th) = toolbar_size(scale, kit);
+                let (w, h) = (tw as u32 + 40, th as u32 + 40);
+                let tb = build_toolbar(rect(20, 20, 20 + tw, 20 + th), 0, scale, kit);
+                unsafe {
+                    let bmp = gfx.wic.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad).unwrap();
+                    let props = D2D1_RENDER_TARGET_PROPERTIES {
+                        r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                        minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+                    };
+                    let rt: ID2D1RenderTarget = gfx.d2d.CreateWicBitmapRenderTarget(&bmp, &props).unwrap().into();
+                    let pen = Pen::new(&gfx, &rt).unwrap();
+                    rt.BeginDraw();
+                    // Synthetic dimmed backdrop: two flat bands.
+                    pen.brush.SetColor(&colorf(0x2c3340, 1.0));
+                    rt.FillRectangle(&rf(0.0, 0.0, w as f32, h as f32), &pen.brush);
+                    pen.brush.SetColor(&colorf(0x3b4656, 1.0));
+                    rt.FillRectangle(&rf(0.0, h as f32 / 2.0, w as f32, h as f32), &pen.brush);
+                    draw_toolbar_bar(&gfx, &rt, &pen, &tb, tool, hover, undo_off, 0xff3b30);
+                    rt.EndDraw(None, None).unwrap();
+                    let region = WICRect { X: 0, Y: 0, Width: w as i32, Height: h as i32 };
+                    let lock = bmp.Lock(&region, WICBitmapLockRead.0 as u32).unwrap();
+                    let (mut size, mut ptr) = (0u32, std::ptr::null_mut::<u8>());
+                    lock.GetDataPointer(&mut size, &mut ptr).unwrap();
+                    let stride = lock.GetStride().unwrap() as usize;
+                    let mut bgra = vec![0u8; w as usize * h as usize * 4];
+                    for y in 0..h as usize {
+                        bgra[y * w as usize * 4..(y + 1) * w as usize * 4].copy_from_slice(std::slice::from_raw_parts(ptr.add(y * stride), w as usize * 4));
+                    }
+                    for px in bgra.chunks_exact_mut(4) {
+                        px[3] = 255;
+                    }
+                    let img = Image { w, h, bgra };
+                    let file = std::path::Path::new(&dir).join(format!("toolbar-{}-{name}.png", (scale * 100.0) as u32));
+                    std::fs::write(file, crate::files::encode_png(&img, false).unwrap()).unwrap();
+                }
+            }
         }
     }
 

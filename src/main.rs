@@ -25,6 +25,7 @@ mod geom;
 mod hotkey;
 #[allow(dead_code)]
 mod i18n;
+mod lucide;
 #[allow(dead_code)]
 mod nimvoro;
 #[allow(dead_code)]
@@ -67,6 +68,7 @@ mod sys;
 mod sys;
 #[allow(dead_code)]
 mod theme;
+mod toolicons;
 #[allow(dead_code)]
 mod update_ui;
 
