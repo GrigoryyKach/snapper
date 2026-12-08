@@ -18,7 +18,8 @@ pub enum Glyph {
     Pen,
     ArrowUpRight,
     Square,
-    PaintBucket,
+    /// `square` with the inside painted in the stroke colour (the "filled rectangle" tool).
+    SquareFilled,
     Type,
     Undo2,
     Copy,
@@ -35,7 +36,7 @@ impl Glyph {
         Glyph::Pen,
         Glyph::ArrowUpRight,
         Glyph::Square,
-        Glyph::PaintBucket,
+        Glyph::SquareFilled,
         Glyph::Type,
         Glyph::Undo2,
         Glyph::Copy,
@@ -45,6 +46,11 @@ impl Glyph {
         Glyph::ArrowDownFromLine,
         Glyph::ScanText,
     ];
+
+    /// Whether the closed figures are painted inside as well as stroked.
+    pub fn filled(self) -> bool {
+        self == Glyph::SquareFilled
+    }
 
     /// The elements of `package/icons/<name>.svg`, in file order.
     fn nodes(self) -> &'static [Node] {
@@ -66,14 +72,7 @@ impl Glyph {
             // arrow-up-right.svg
             Glyph::ArrowUpRight => &[Path("M7 7h10v10"), Path("M7 17 17 7")],
             // square.svg: <rect width="18" height="18" x="3" y="3" rx="2" />
-            Glyph::Square => &[Rect { x: 3.0, y: 3.0, w: 18.0, h: 18.0, rx: 2.0, ry: 2.0 }],
-            // paint-bucket.svg
-            Glyph::PaintBucket => &[
-                Path("M11 7 6 2"),
-                Path("M18.992 12H2.041"),
-                Path("M21.145 18.38A3.34 3.34 0 0 1 20 16.5a3.3 3.3 0 0 1-1.145 1.88c-.575.46-.855 1.02-.855 1.595A2 2 0 0 0 20 22a2 2 0 0 0 2-2.025c0-.58-.285-1.13-.855-1.595"),
-                Path("m8.5 4.5 2.148-2.148a1.205 1.205 0 0 1 1.704 0l7.296 7.296a1.205 1.205 0 0 1 0 1.704l-7.592 7.592a3.615 3.615 0 0 1-5.112 0l-3.888-3.888a3.615 3.615 0 0 1 0-5.112L5.67 7.33"),
-            ],
+            Glyph::Square | Glyph::SquareFilled => &[Rect { x: 3.0, y: 3.0, w: 18.0, h: 18.0, rx: 2.0, ry: 2.0 }],
             // type.svg
             Glyph::Type => &[
                 Path("M12 4v16"),
@@ -399,7 +398,7 @@ mod tests {
             (Glyph::Pen, 1),
             (Glyph::ArrowUpRight, 2),
             (Glyph::Square, 1),
-            (Glyph::PaintBucket, 4),
+            (Glyph::SquareFilled, 1),
             (Glyph::Type, 3),
             (Glyph::Undo2, 2),
             (Glyph::Copy, 2),
@@ -471,6 +470,8 @@ mod tests {
 
     #[test]
     fn rect_with_rounded_corners_covers_its_box() {
+        assert_eq!(build(Glyph::SquareFilled), build(Glyph::Square), "same outline, only painted");
+        assert!(Glyph::SquareFilled.filled() && !Glyph::Square.filled());
         let polys = build(Glyph::Square);
         assert_eq!(polys.len(), 1);
         assert!(polys[0].1, "a rect is a closed figure");

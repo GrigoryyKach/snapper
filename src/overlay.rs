@@ -1801,7 +1801,7 @@ unsafe fn draw_icon(gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, btn: Btn, r: &
         Btn::Tool(Tool::Pen) => Glyph::Pen,
         Btn::Tool(Tool::Arrow) => Glyph::ArrowUpRight,
         Btn::Tool(Tool::Rect) => Glyph::Square,
-        Btn::Tool(Tool::Fill) => Glyph::PaintBucket,
+        Btn::Tool(Tool::Fill) => Glyph::SquareFilled,
         Btn::Tool(Tool::Text) => Glyph::Type,
         Btn::Color => {
             // Not an icon: the current colour as a disc.
@@ -1829,12 +1829,16 @@ unsafe fn draw_icon(gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, btn: Btn, r: &
         let Some(first) = pts.first() else { continue };
         let Ok(g) = gfx.d2d.CreatePathGeometry() else { continue };
         let Ok(sink) = g.Open() else { continue };
-        sink.BeginFigure(p(first.0, first.1), D2D1_FIGURE_BEGIN_HOLLOW);
+        let fill = glyph.filled() && *closed;
+        sink.BeginFigure(p(first.0, first.1), if fill { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
         for q in &pts[1..] {
             sink.AddLine(p(q.0, q.1));
         }
         sink.EndFigure(if *closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
         let _ = sink.Close();
+        if fill {
+            rt.FillGeometry(&g, b, None);
+        }
         rt.DrawGeometry(&g, b, lw, &pen.round);
     }
 }

@@ -912,7 +912,7 @@ impl App {
             Btn::Tool(Tool::Pen) => Glyph::Pen,
             Btn::Tool(Tool::Arrow) => Glyph::ArrowUpRight,
             Btn::Tool(Tool::Rect) => Glyph::Square,
-            Btn::Tool(Tool::Fill) => Glyph::PaintBucket,
+            Btn::Tool(Tool::Fill) => Glyph::SquareFilled,
             Btn::Tool(Tool::Text) => Glyph::Type,
             Btn::Color => {
                 // Not an icon: the current colour as a disc.
@@ -951,6 +951,10 @@ impl App {
                 if corner {
                     painter.circle_filled(pts[i], lw / 2.0, color);
                 }
+            }
+            if glyph.filled() && *closed {
+                // The outline is convex (a rounded rectangle), so a convex fill is exact.
+                painter.add(egui::Shape::convex_polygon(pts.clone(), color, Stroke::NONE));
             }
             let stroke = Stroke::new(lw, color);
             painter.add(if *closed { egui::Shape::closed_line(pts, stroke) } else { egui::Shape::line(pts, stroke) });

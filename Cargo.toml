@@ -1,6 +1,6 @@
 [package]
 name = "snapper"
-version = "1.6.1"
+version = "1.6.2"
 edition = "2021"
 build = "build.rs"
 description = "Snapper: a lightweight region screenshot tool that lives in the tray"
