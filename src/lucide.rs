@@ -166,6 +166,19 @@ icons! {
     Ellipsis = 0xE0B6, "ellipsis";
     Lock = 0xE10B, "lock";
     House = 0xE0F5, "house";
+    // Rich text (task descriptions)
+    Bold = 0xE05D, "bold";
+    Italic = 0xE0FB, "italic";
+    Strikethrough = 0xE177, "strikethrough";
+    Code = 0xE093, "code";
+    Heading1 = 0xE385, "heading-1";
+    Heading2 = 0xE386, "heading-2";
+    Heading3 = 0xE387, "heading-3";
+    ListOrdered = 0xE1D1, "list-ordered";
+    ListChecks = 0xE1D0, "list-checks";
+    TextQuote = 0xE49E, "text-quote";
+    Image = 0xE0F6, "image";
+    SquareCheck = 0xE559, "square-check";
 }
 
 impl Icon {
