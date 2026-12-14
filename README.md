@@ -70,6 +70,7 @@ cargo build --release
 | Undo | Multi-level (`Ctrl+Z`, redo with `Ctrl+Y`) |
 | Scrolling capture (Windows) | Start a scrolling capture of the selected area |
 | Copy text (Windows) | Copy all the text inside the selection (`Ctrl+Shift+C`), see below |
+| Pin (Windows) | Keep the selection on screen on top of all windows, see below |
 | Copy / Save / Close | `Ctrl+C` / `Ctrl+S` / `Esc` |
 
 ### Keys
@@ -135,6 +136,13 @@ past the top of what was captured does not add rows above it; floating elements 
 bubble) are copied wherever they happen to be in a frame; video and animation inside the area are stitched as they look when stable; pages that
 differ only slightly, or look alike, can be confused when the content is very repetitive; the page's own scrollbar column is not stitched specially.
 Scrolling capture is **not available on Linux** (X11 or Wayland) in this version: the button, tray item, hotkey and settings row are absent there.
+
+## Pin (Windows only)
+
+The **Pin** button keeps the selection (with its annotations) on screen in a small borderless window at the exact place it was taken
+from, on top of all other windows. Nothing is saved to disk. Handy with one monitor: pin what you need to retype, then work in the window
+underneath. The pinned window never takes the keyboard focus; drag it anywhere with the mouse. On hover it shows **Save** (saves it like
+the toolbar's Save) and **Unpin** (closes it). Several captures can be pinned at once; they disappear when Snapper exits.
 
 ## Copy text (Windows only)
 

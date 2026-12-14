@@ -395,9 +395,13 @@ pub fn capture_done(d: Done) {
         }
         return;
     }
-    if let Some(img) = &d.image {
+    if d.action == Action::Pin {
+        if let (Some(img), Some(r), Some(lang)) = (d.image, d.rect, with(|s| s.lang)) {
+            crate::pin::open(img, r, lang);
+        }
+    } else if let Some(img) = &d.image {
         match d.action {
-            Action::Scroll | Action::CopyText => {}
+            Action::Scroll | Action::CopyText | Action::Pin => {}
             Action::Copy => {
                 if crate::clipboard::copy_image(img).is_err() {
                     with(|s| balloon(s, "Snapper", strings::tr(s.lang).copy_failed, BalloonKind::None));
@@ -453,7 +457,7 @@ fn start_text_copy(img: files::Image, area: Rect) {
     });
 }
 
-fn save_image(img: &files::Image) {
+pub fn save_image(img: &files::Image) {
     let Some((cfg, lang)) = with(|s| (s.cfg.clone(), s.lang)) else { return };
     let t = strings::tr(lang);
     let dir = cfg.save_folder();

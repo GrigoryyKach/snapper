@@ -36,6 +36,8 @@ pub enum Action {
     Cancel,
     /// Start a scrolling capture of the selected area (`Done::rect`).
     Scroll,
+    /// Keep the selection on screen in a small always-on-top window at its place (`Done::rect`).
+    Pin,
 }
 
 /// What the resident process receives when the overlay closes.
@@ -44,7 +46,7 @@ pub struct Done {
     pub image: Option<Image>,
     pub color: u32,
     pub stroke: usize,
-    /// The selection, for `Action::Scroll`.
+    /// The selection, for `Action::Scroll`, `Action::CopyText` and `Action::Pin`.
     pub rect: Option<Rect>,
 }
 
@@ -76,6 +78,7 @@ enum Btn {
     Undo,
     Copy,
     CopyText,
+    Pin,
     Save,
     Close,
 }
@@ -484,14 +487,14 @@ fn finish(action: Action) {
     }
     s.hide();
     let image = match action {
-        Action::Copy | Action::Save => {
+        Action::Copy | Action::Save | Action::Pin => {
             s.commit_text();
             s.render_image()
         }
         Action::CopyText => s.raw_region(),
         _ => None,
     };
-    let rect = if matches!(action, Action::Scroll | Action::CopyText) { s.sel } else { None };
+    let rect = if matches!(action, Action::Scroll | Action::CopyText | Action::Pin) { s.sel } else { None };
     let (color, stroke) = (s.color, s.stroke);
     drop(s);
     crate::resident::capture_done(Done { action, image, color, stroke, rect });
@@ -1048,6 +1051,7 @@ impl Session {
             Btn::Undo => self.mutate(|s| s.undo()),
             Btn::Copy => *action = Some(Action::Copy),
             Btn::CopyText => *action = Some(Action::CopyText),
+            Btn::Pin => *action = Some(Action::Pin),
             Btn::Save => *action = Some(Action::Save),
             Btn::Close => *action = Some(Action::Cancel),
         }
@@ -1602,6 +1606,7 @@ impl Session {
             Btn::Undo => t.t_undo,
             Btn::Copy => t.t_copy,
             Btn::CopyText => t.t_copy_text,
+            Btn::Pin => t.t_pin,
             Btn::Save => t.t_save,
             Btn::Close => t.t_close,
         };
@@ -1752,7 +1757,7 @@ fn items(kit: Kit) -> Vec<Option<Btn>> {
     }
     v.extend([Some(Btn::Undo), Some(Btn::Copy)]);
     if !viewer {
-        v.push(Some(Btn::CopyText));
+        v.extend([Some(Btn::CopyText), Some(Btn::Pin)]);
     }
     v.extend([Some(Btn::Save), Some(Btn::Close)]);
     v
@@ -1820,6 +1825,7 @@ unsafe fn draw_icon(gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, btn: Btn, r: &
         Btn::Undo => Glyph::Undo2,
         Btn::Copy => Glyph::Copy,
         Btn::CopyText => Glyph::ScanText,
+        Btn::Pin => Glyph::Pin,
         Btn::Save => Glyph::Download,
         Btn::Close => Glyph::X,
     };
@@ -1953,7 +1959,7 @@ mod tests {
     fn toolbar_buttons_fit_inside() {
         let (w, h) = toolbar_size(1.25, Kit::Full);
         let tb = build_toolbar(rect(100, 100, 100 + w, 100 + h), 0, 1.25, Kit::Full);
-        assert_eq!(tb.buttons.len(), 13);
+        assert_eq!(tb.buttons.len(), 14);
         assert_eq!(build_toolbar(rect(0, 0, 900, 90), 0, 1.0, Kit::Viewer).buttons.len(), 11);
         assert_eq!(build_toolbar(rect(0, 0, 900, 90), 0, 1.0, Kit::Start).buttons.len(), 2);
         for (_, r) in &tb.buttons {

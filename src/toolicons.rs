@@ -28,10 +28,12 @@ pub enum Glyph {
     Play,
     ArrowDownFromLine,
     ScanText,
+    /// `pin`, tilted 45 degrees with the head to the upper right, as in the NIMVORO launcher.
+    Pin,
 }
 
 impl Glyph {
-    pub const ALL: [Glyph; 13] = [
+    pub const ALL: [Glyph; 14] = [
         Glyph::Move,
         Glyph::Pen,
         Glyph::ArrowUpRight,
@@ -45,6 +47,7 @@ impl Glyph {
         Glyph::Play,
         Glyph::ArrowDownFromLine,
         Glyph::ScanText,
+        Glyph::Pin,
     ];
 
     /// Whether the closed figures are painted inside as well as stroked.
@@ -110,6 +113,11 @@ impl Glyph {
                 Path("M7 12h10"),
                 Path("M7 16h6"),
             ],
+            // pin.svg
+            Glyph::Pin => &[
+                Path("M12 17v5"),
+                Path("M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"),
+            ],
         }
     }
 }
@@ -137,6 +145,16 @@ fn build(g: Glyph) -> Vec<Poly> {
         match n {
             Node::Path(d) => out.extend(flatten(d)),
             Node::Rect { x, y, w, h, rx, ry } => out.extend(flatten(&rect_path(*x, *y, *w, *h, *rx, *ry))),
+        }
+    }
+    if g == Glyph::Pin {
+        // The launcher's `rotate(45) scale(0.88)` around the centre, so the tilted pin stays inside the box.
+        let (c, k) = (std::f32::consts::FRAC_1_SQRT_2, 0.88);
+        for (pts, _) in out.iter_mut() {
+            for p in pts.iter_mut() {
+                let (x, y) = (p.0 - 12.0, p.1 - 12.0);
+                *p = (12.0 + k * (x * c - y * c), 12.0 + k * (x * c + y * c));
+            }
         }
     }
     out
@@ -407,6 +425,7 @@ mod tests {
             (Glyph::Play, 1),
             (Glyph::ArrowDownFromLine, 3),
             (Glyph::ScanText, 7),
+            (Glyph::Pin, 2),
         ];
         assert_eq!(counts.len(), Glyph::ALL.len());
         for (g, n) in counts {

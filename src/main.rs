@@ -37,6 +37,8 @@ mod overlay;
 #[cfg(unix)]
 #[path = "overlay_linux.rs"]
 mod overlay;
+#[cfg(windows)]
+mod pin;
 #[cfg(unix)]
 mod raster;
 #[cfg(windows)]
