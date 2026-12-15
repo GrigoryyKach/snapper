@@ -28,6 +28,8 @@ pub enum Action {
     Copy,
     Save,
     Cancel,
+    /// Copy the QR codes found in the selection (`Done::qr`; no image is written).
+    Qr,
 }
 
 impl Action {
@@ -36,12 +38,14 @@ impl Action {
             Action::Copy => "copy",
             Action::Save => "save",
             Action::Cancel => "cancel",
+            Action::Qr => "qr",
         }
     }
     pub fn parse(s: &str) -> Action {
         match s {
             "copy" => Action::Copy,
             "save" => Action::Save,
+            "qr" => Action::Qr,
             _ => Action::Cancel,
         }
     }
@@ -53,6 +57,8 @@ pub struct Done {
     pub image: Option<Image>,
     pub color: u32,
     pub stroke: usize,
+    /// The texts of the QR codes, for `Action::Qr`.
+    pub qr: Vec<String>,
 }
 
 pub fn out_raw(dir: &Path) -> PathBuf {
@@ -64,18 +70,19 @@ pub fn out_json(dir: &Path) -> PathBuf {
 
 /// Reads the files the overlay process left in `dir`. A missing result means "cancelled".
 pub fn read_result(dir: &Path) -> Done {
-    let cancelled = Done { action: Action::Cancel, image: None, color: 0xff3b30, stroke: 1 };
+    let cancelled = Done { action: Action::Cancel, image: None, color: 0xff3b30, stroke: 1, qr: Vec::new() };
     let Ok(text) = std::fs::read_to_string(out_json(dir)) else { return cancelled };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return cancelled };
     let action = Action::parse(v.get("action").and_then(|a| a.as_str()).unwrap_or("cancel"));
     let color = v.get("color").and_then(|c| c.as_u64()).unwrap_or(0xff3b30) as u32;
     let stroke = (v.get("stroke").and_then(|c| c.as_u64()).unwrap_or(1) as usize).min(2);
-    let image = if action == Action::Cancel {
+    let qr = v.get("qr").and_then(|q| q.as_array()).map(|a| a.iter().filter_map(|t| t.as_str().map(String::from)).collect()).unwrap_or_default();
+    let image = if matches!(action, Action::Cancel | Action::Qr) {
         None
     } else {
         std::fs::read(out_raw(dir)).ok().and_then(|d| decode_shot(&d)).map(|s| Image { w: s.rect.w() as u32, h: s.rect.h() as u32, bgra: s.bgra })
     };
-    Done { action, image, color, stroke }
+    Done { action, image, color, stroke, qr }
 }
 
 // ───────────────────────── model ─────────────────────────
@@ -96,6 +103,7 @@ enum Btn {
     Color,
     Undo,
     Copy,
+    Qr,
     Save,
     Close,
 }
@@ -211,6 +219,9 @@ struct App {
     cursor: Pt,
     started: Instant,
     action: Option<Action>,
+    /// A short message in the tooltip place of the QR button, until the next click or key or 2.5 seconds.
+    note: Option<(&'static str, Instant)>,
+    qr: Vec<String>,
     placed: bool,
     want_pos: Option<(f32, f32, f32, f32)>,
 }
@@ -307,6 +318,8 @@ impl App {
             cursor: pt(0, 0),
             started: Instant::now(),
             action: None,
+            note: None,
+            qr: Vec::new(),
             placed: false,
             shot,
             want_pos: None,
@@ -535,6 +548,16 @@ impl App {
             }
             Btn::Undo => self.undo(),
             Btn::Copy => self.action = Some(Action::Copy),
+            Btn::Qr => {
+                // the raw pixels, no annotations
+                let found = self.sel.and_then(|sel| raster::render_output(&self.shot.bgra, self.shot.w(), &sel, &[], None).ok()).map(|i| crate::qr::scan(&i)).unwrap_or_default();
+                if found.is_empty() {
+                    self.note = Some((strings::tr(self.lang).qr_none, Instant::now()));
+                } else {
+                    self.qr = found;
+                    self.action = Some(Action::Qr);
+                }
+            }
             Btn::Save => self.action = Some(Action::Save),
             Btn::Close => self.action = Some(Action::Cancel),
         }
@@ -714,7 +737,7 @@ impl App {
     fn finish(&mut self, ctx: &egui::Context, action: Action) {
         self.commit_text();
         let mut image: Option<Image> = None;
-        if action != Action::Cancel {
+        if !matches!(action, Action::Cancel | Action::Qr) {
             if let Some(sel) = self.sel {
                 image = raster::render_output(&self.shot.bgra, self.shot.w(), &sel, &self.anns, self.font.as_ref()).ok();
             }
@@ -723,7 +746,8 @@ impl App {
             let s = Shot { rect: rect(0, 0, img.w as i32, img.h as i32), monitors: vec![], bgra: img.bgra.clone() };
             let _ = std::fs::write(out_raw(&self.dir), encode_shot(&s));
         }
-        let v = serde_json::json!({ "action": if image.is_some() { action.name() } else { "cancel" }, "color": self.color, "stroke": self.stroke });
+        let ok = image.is_some() || (action == Action::Qr && !self.qr.is_empty());
+        let v = serde_json::json!({ "action": if ok { action.name() } else { "cancel" }, "color": self.color, "stroke": self.stroke, "qr": self.qr });
         let _ = std::fs::write(out_json(&self.dir), v.to_string());
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
@@ -826,7 +850,7 @@ impl App {
             self.draw_toolbar(painter, tb);
             if let Some(p) = &self.popover {
                 self.draw_popover(painter, p);
-            } else if let Some(h) = self.hover {
+            } else if let Some(h) = self.note.map(|_| Btn::Qr).or(self.hover) {
                 self.draw_tooltip(painter, tb, h);
             }
         }
@@ -922,6 +946,7 @@ impl App {
             }
             Btn::Undo => Glyph::Undo2,
             Btn::Copy => Glyph::Copy,
+            Btn::Qr => Glyph::ScanQrCode,
             Btn::Save => Glyph::Download,
             Btn::Close => Glyph::X,
         };
@@ -964,6 +989,7 @@ impl App {
     fn draw_tooltip(&self, painter: &Painter, tb: &Toolbar, btn: Btn) {
         let t = strings::tr(self.lang);
         let text = match btn {
+            Btn::Qr if self.note.is_some() => self.note.map_or("", |(n, _)| n),
             Btn::Tool(Tool::Move) => t.t_move,
             Btn::Tool(Tool::Pen) => t.t_pencil,
             Btn::Tool(Tool::Arrow) => t.t_arrow,
@@ -973,6 +999,7 @@ impl App {
             Btn::Color => t.t_color,
             Btn::Undo => t.t_undo,
             Btn::Copy => t.t_copy,
+            Btn::Qr => t.t_qr,
             Btn::Save => t.t_save,
             Btn::Close => t.t_close,
         };
@@ -1045,7 +1072,7 @@ fn e_rect(r: &Rect) -> ERect {
 
 // ───────────────────────── toolbar geometry (points) ─────────────────────────
 
-const ITEMS: [Option<Btn>; 12] = [
+const ITEMS: [Option<Btn>; 13] = [
     Some(Btn::Tool(Tool::Move)),
     Some(Btn::Tool(Tool::Pen)),
     Some(Btn::Tool(Tool::Arrow)),
@@ -1056,6 +1083,7 @@ const ITEMS: [Option<Btn>; 12] = [
     None,
     Some(Btn::Undo),
     Some(Btn::Copy),
+    Some(Btn::Qr),
     Some(Btn::Save),
     Some(Btn::Close),
 ];
@@ -1145,6 +1173,9 @@ impl eframe::App for App {
         let (events, mods) = ctx.input(|i| (i.events.clone(), i.modifiers));
         let mut copy_event = false;
         for ev in events {
+            if matches!(ev, Event::PointerButton { pressed: true, .. } | Event::Key { pressed: true, .. }) {
+                self.note = None;
+            }
             match ev {
                 Event::PointerMoved(p) => self.on_move(p),
                 Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
@@ -1174,6 +1205,9 @@ impl eframe::App for App {
             self.action = Some(Action::Copy);
         }
         let _ = mods;
+        if self.note.is_some_and(|(_, at)| at.elapsed() > std::time::Duration::from_millis(2500)) {
+            self.note = None;
+        }
         self.layout();
 
         if let Some(a) = self.action.take() {
@@ -1188,7 +1222,7 @@ impl eframe::App for App {
         if let Some(h) = hover {
             ctx.set_cursor_icon(self.cursor_icon(pt(h.x.round() as i32, h.y.round() as i32)));
         }
-        if self.text.is_some() || self.hex_focus {
+        if self.text.is_some() || self.hex_focus || self.note.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
     }

@@ -41,6 +41,7 @@ mod overlay;
 mod pin;
 #[cfg(unix)]
 mod raster;
+mod qr;
 #[cfg(windows)]
 mod render;
 #[cfg(windows)]

@@ -399,6 +399,11 @@ impl App {
             self.cfg.copy_on_save = v;
             self.apply();
         }
+        let mut v = self.cfg.qr_open_link;
+        if switch_row(ui, p, t.qr_open_link, t.qr_open_link_hint, &mut v) {
+            self.cfg.qr_open_link = v;
+            self.apply();
+        }
     }
 
     fn saving_section(&mut self, ui: &mut Ui, p: &Pal) {

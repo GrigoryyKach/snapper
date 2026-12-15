@@ -3,7 +3,7 @@
   "id": "snapper",
   "name": "Snapper",
   "tagline": "Region screenshots from the tray",
-  "description": "Press a hotkey, every monitor darkens, drag a rectangle and you are done. Draw arrows, boxes and text on it, then copy it to the clipboard or save it. On Windows one more button copies the text in the selected region, exact where the program exposes it and by offline OCR otherwise. On Windows you can also capture a whole long page: scroll it yourself and scrolling capture stitches one tall image. A single executable for Windows and Linux (X11 and Wayland) that lives in the tray and works offline.",
+  "description": "Press a hotkey, every monitor darkens, drag a rectangle and you are done. Draw arrows, boxes and text on it, then copy it to the clipboard or save it. On Windows one more button copies the text in the selected region, exact where the program exposes it and by offline OCR otherwise, and another reads QR codes. On Windows you can also capture a whole long page: scroll it yourself and scrolling capture stitches one tall image. A single executable for Windows and Linux (X11 and Wayland) that lives in the tray and works offline.",
   "features": [
     {
       "title": "Any area, any monitor",
@@ -24,6 +24,10 @@
     {
       "title": "Copy text from the screen",
       "text": "Windows only. One button copies all the text in the selected region: exact text straight from the program when it offers it (browsers, editors, labels), otherwise offline OCR in English, Russian and Ukrainian. Never half of the text: the two are compared before one is used."
+    },
+    {
+      "title": "Scan QR codes",
+      "text": "Windows only. One button reads every QR code in the selected region and copies its text, one per line. An optional setting also opens web links (http and https only) in your browser."
     },
     {
       "title": "Lives in the tray",
@@ -86,6 +90,10 @@
           "text": "Только в Windows. Одна кнопка копирует весь текст выбранной области: точный, прямо из программы, если она его отдаёт (браузеры, редакторы, подписи), иначе автономное распознавание на английском, русском и украинском. Никогда не половину текста: перед выбором результаты сравниваются."
         },
         {
+          "title": "QR-коды с экрана",
+          "text": "Только в Windows. Одна кнопка считывает все QR-коды в выбранной области и копирует их текст, по одному в строке. Отдельная настройка может открывать веб-ссылки (только http и https) в браузере."
+        },
+        {
           "title": "Живёт в трее",
           "text": "Глобальная горячая клавиша с записью комбинации, запуск вместе с системой, мгновенное появление и почти нулевое потребление памяти в покое."
         }
@@ -121,6 +129,10 @@
         {
           "title": "Текст з екрана",
           "text": "Лише у Windows. Одна кнопка копіює весь текст виділеної області: точний, прямо з програми, якщо вона його віддає (браузери, редактори, підписи), інакше автономне розпізнавання англійською, російською та українською. Ніколи не половину тексту: перед вибором результати порівнюються."
+        },
+        {
+          "title": "QR-коди з екрана",
+          "text": "Лише у Windows. Одна кнопка зчитує всі QR-коди у виділеній області й копіює їхній текст, по одному в рядку. Окреме налаштування може відкривати веб-посилання (лише http і https) у браузері."
         },
         {
           "title": "Живе в треї",

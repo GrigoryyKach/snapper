@@ -70,6 +70,7 @@ cargo build --release
 | Undo | Multi-level (`Ctrl+Z`, redo with `Ctrl+Y`) |
 | Scrolling capture (Windows) | Start a scrolling capture of the selected area |
 | Copy text (Windows) | Copy all the text inside the selection (`Ctrl+Shift+C`), see below |
+| Scan QR code (Windows) | Read the QR codes in the selection and copy their text (one per line); with *Open links after scanning* on, an `http(s)` link also opens in the browser. Nothing found: the overlay stays open and says so |
 | Pin (Windows) | Keep the selection on screen on top of all windows, see below |
 | Copy / Save / Close | `Ctrl+C` / `Ctrl+S` / `Esc` |
 

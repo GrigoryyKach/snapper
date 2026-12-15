@@ -18,12 +18,12 @@ pub fn to_rgba(img: &Image) -> Vec<u8> {
     v
 }
 
-fn wl_copy(png: &[u8]) -> bool {
-    let Ok(mut child) = Command::new("wl-copy").args(["--type", "image/png"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+fn wl_copy(data: &[u8], mime: &str) -> bool {
+    let Ok(mut child) = Command::new("wl-copy").args(["--type", mime]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
     else {
         return false;
     };
-    let ok = child.stdin.take().is_some_and(|mut s| s.write_all(png).is_ok());
+    let ok = child.stdin.take().is_some_and(|mut s| s.write_all(data).is_ok());
     // wl-copy forks into the background once it owns the selection; do not wait for it to stay alive
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -34,7 +34,7 @@ fn wl_copy(png: &[u8]) -> bool {
 pub fn copy_image(img: &Image) -> Result<(), String> {
     if crate::sys::is_wayland() {
         let png = encode_png(img, true)?;
-        if wl_copy(&png) {
+        if wl_copy(&png, "image/png") {
             return Ok(());
         }
     }
@@ -45,6 +45,18 @@ pub fn copy_image(img: &Image) -> Result<(), String> {
     let cb = guard.as_mut().unwrap();
     cb.set_image(arboard::ImageData { width: img.w as usize, height: img.h as usize, bytes: std::borrow::Cow::Owned(to_rgba(img)) })
         .map_err(|e| e.to_string())
+}
+
+/// Puts plain text on the clipboard.
+pub fn copy_text(text: &str) -> Result<(), String> {
+    if crate::sys::is_wayland() && wl_copy(text.as_bytes(), "text/plain;charset=utf-8") {
+        return Ok(());
+    }
+    let mut guard = CLIP.lock().map_err(|_| "clipboard lock poisoned".to_string())?;
+    if guard.is_none() {
+        *guard = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+    }
+    guard.as_mut().unwrap().set_text(text).map_err(|e| e.to_string())
 }
 
 /// Reads the image back (used by the tests and the self-check).

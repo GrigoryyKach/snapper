@@ -38,6 +38,8 @@ pub enum Action {
     Scroll,
     /// Keep the selection on screen in a small always-on-top window at its place (`Done::rect`).
     Pin,
+    /// Copy the QR codes found in the selection (`Done::qr`).
+    Qr,
 }
 
 /// What the resident process receives when the overlay closes.
@@ -48,6 +50,8 @@ pub struct Done {
     pub stroke: usize,
     /// The selection, for `Action::Scroll`, `Action::CopyText` and `Action::Pin`.
     pub rect: Option<Rect>,
+    /// The texts of the QR codes, for `Action::Qr`.
+    pub qr: Vec<String>,
 }
 
 pub struct Params {
@@ -78,11 +82,13 @@ enum Btn {
     Undo,
     Copy,
     CopyText,
+    Qr,
     Pin,
     Save,
     Close,
 }
 
+const NOTE_TIMER: usize = 1;
 const PRESETS: [u32; 10] = [0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x32d4e6, 0x0a84ff, 0xaf52de, 0xff2d92, 0xffffff, 0x000000];
 // The suite's graphite ramp, dark only: the overlay floats over a dimmed screenshot.
 const ACCENT: u32 = 0x35a7ff;
@@ -196,6 +202,9 @@ struct Session {
     draw_start: Option<Pf>,
     started: Instant,
     high_surrogate: Option<u16>,
+    /// A short message shown in the tooltip place of the QR button until the next click or key, or a timer.
+    note: Option<&'static str>,
+    qr: Vec<String>,
 }
 
 impl Drop for Session {
@@ -360,6 +369,8 @@ pub fn start(params: Params) -> bool {
         draw_start: None,
         started: Instant::now(),
         high_surrogate: None,
+        note: None,
+        qr: Vec::new(),
     };
     SESSION.with(|c| *c.borrow_mut() = Some(session));
     SESSION.with(|c| {
@@ -441,6 +452,8 @@ pub fn start_view(params: Params, img: Image, near: Rect) -> bool {
         draw_start: None,
         started: Instant::now(),
         high_surrogate: None,
+        note: None,
+        qr: Vec::new(),
     };
     SESSION.with(|c| *c.borrow_mut() = Some(session));
     SESSION.with(|c| {
@@ -495,9 +508,9 @@ fn finish(action: Action) {
         _ => None,
     };
     let rect = if matches!(action, Action::Scroll | Action::CopyText | Action::Pin) { s.sel } else { None };
-    let (color, stroke) = (s.color, s.stroke);
+    let (color, stroke, qr) = (s.color, s.stroke, std::mem::take(&mut s.qr));
     drop(s);
-    crate::resident::capture_done(Done { action, image, color, stroke, rect });
+    crate::resident::capture_done(Done { action, image, color, stroke, rect, qr });
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -718,7 +731,17 @@ impl Session {
     // ───────────────────────── messages ─────────────────────────
 
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, action: &mut Option<Action>) -> Option<LRESULT> {
+        if self.note.is_some() && matches!(msg, WM_LBUTTONDOWN | WM_KEYDOWN | WM_SYSKEYDOWN | WM_TIMER) {
+            self.note = None;
+            self.invalidate(self.tb.as_ref().map(|t| t.rect.inflate(140)));
+        }
         match msg {
+            WM_TIMER if wp.0 == NOTE_TIMER => {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), NOTE_TIMER);
+                }
+                Some(LRESULT(0))
+            }
             WM_PAINT => {
                 if let Some(i) = self.mon_index(hwnd) {
                     self.ensure_target(i);
@@ -1051,6 +1074,19 @@ impl Session {
             Btn::Undo => self.mutate(|s| s.undo()),
             Btn::Copy => *action = Some(Action::Copy),
             Btn::CopyText => *action = Some(Action::CopyText),
+            Btn::Qr => {
+                self.qr = self.raw_region().map(|i| crate::qr::scan(&i)).unwrap_or_default();
+                if !self.qr.is_empty() {
+                    *action = Some(Action::Qr);
+                } else {
+                    // Nothing found: the overlay stays open and says so itself (a balloon can be hidden by Do Not Disturb).
+                    self.note = Some(strings::tr(self.lang).qr_none);
+                    unsafe {
+                        SetTimer(Some(self.mons[0].hwnd), NOTE_TIMER, 2500, None);
+                    }
+                    self.invalidate(self.tb.as_ref().map(|t| t.rect.inflate(140)));
+                }
+            }
             Btn::Pin => *action = Some(Action::Pin),
             Btn::Save => *action = Some(Action::Save),
             Btn::Close => *action = Some(Action::Cancel),
@@ -1446,7 +1482,7 @@ impl Session {
                 self.draw_toolbar(&gfx, rt, pen, tb);
                 if let Some(p) = &self.popover {
                     self.draw_popover(&gfx, rt, pen, p, tb.scale);
-                } else if let Some(h) = self.hover {
+                } else if let Some(h) = self.note.map(|_| Btn::Qr).or(self.hover) {
                     self.draw_tooltip(&gfx, rt, pen, tb, h);
                 }
             }
@@ -1527,7 +1563,7 @@ impl Session {
                 self.draw_toolbar(&gfx, rt, pen, tb);
                 if let Some(p) = &self.popover {
                     self.draw_popover(&gfx, rt, pen, p, tb.scale);
-                } else if let Some(h) = self.hover {
+                } else if let Some(h) = self.note.map(|_| Btn::Qr).or(self.hover) {
                     self.draw_tooltip(&gfx, rt, pen, tb, h);
                 }
             }
@@ -1594,6 +1630,7 @@ impl Session {
     unsafe fn draw_tooltip(&self, gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, tb: &Toolbar, btn: Btn) {
         let t = strings::tr(self.lang);
         let text = match btn {
+            Btn::Qr if self.note.is_some() => self.note.unwrap_or_default(),
             Btn::Tool(Tool::Move) => t.t_move,
             Btn::Tool(Tool::Pen) => t.t_pencil,
             Btn::Tool(Tool::Arrow) => t.t_arrow,
@@ -1606,30 +1643,12 @@ impl Session {
             Btn::Undo => t.t_undo,
             Btn::Copy => t.t_copy,
             Btn::CopyText => t.t_copy_text,
+            Btn::Qr => t.t_qr,
             Btn::Pin => t.t_pin,
             Btn::Save => t.t_save,
             Btn::Close => t.t_close,
         };
-        let Some((_, br)) = tb.buttons.iter().find(|(b, _)| *b == btn) else { return };
-        let s = tb.scale;
-        let fs = 12.5 * s;
-        let (tw, th) = gfx.measure(text, fs, false);
-        let (pw, ph) = (8.0 * s, 5.0 * s);
-        let (w, h) = (tw + pw * 2.0, th + ph * 2.0);
-        let mr = self.mons[tb.mon].rect;
-        let mut x = br.center().x as f32 - w / 2.0;
-        x = x.clamp(mr.l as f32, (mr.r as f32 - w).max(mr.l as f32));
-        let below = tb.rect.b as f32 + 6.0 * s;
-        let y = if below + h <= mr.b as f32 { below } else { tb.rect.t as f32 - 6.0 * s - h };
-        let rr = D2D1_ROUNDED_RECT { rect: rf(x, y, x + w, y + h), radiusX: 6.0 * s, radiusY: 6.0 * s };
-        pen.brush.SetColor(&colorf(DEEP, 0.96));
-        rt.FillRoundedRectangle(&rr, &pen.brush);
-        pen.brush.SetColor(&colorf(BAR_LINE, 1.0));
-        rt.DrawRoundedRectangle(&rr, &pen.brush, 1.0, None);
-        pen.brush.SetColor(&colorf(ICON, 1.0));
-        let fmt = gfx.font(fs, false);
-        let wide: Vec<u16> = text.encode_utf16().collect();
-        rt.DrawText(&wide, &fmt, &rf(x + pw, y + ph, x + w, y + h), &pen.brush, D2D1_DRAW_TEXT_OPTIONS_NONE, windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
+        draw_tip(gfx, rt, pen, tb, self.mons[tb.mon].rect, btn, text);
     }
 
     unsafe fn draw_popover(&self, gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, p: &Popover, s: f32) {
@@ -1757,10 +1776,33 @@ fn items(kit: Kit) -> Vec<Option<Btn>> {
     }
     v.extend([Some(Btn::Undo), Some(Btn::Copy)]);
     if !viewer {
-        v.extend([Some(Btn::CopyText), Some(Btn::Pin)]);
+        v.extend([Some(Btn::CopyText), Some(Btn::Qr), Some(Btn::Pin)]);
     }
     v.extend([Some(Btn::Save), Some(Btn::Close)]);
     v
+}
+
+/// A tooltip with `text` under (or above) the toolbar, centred on the button `btn`; `mr` is the monitor's rectangle.
+unsafe fn draw_tip(gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, tb: &Toolbar, mr: Rect, btn: Btn, text: &str) {
+    let Some((_, br)) = tb.buttons.iter().find(|(b, _)| *b == btn) else { return };
+    let s = tb.scale;
+    let fs = 12.5 * s;
+    let (tw, th) = gfx.measure(text, fs, false);
+    let (pw, ph) = (8.0 * s, 5.0 * s);
+    let (w, h) = (tw + pw * 2.0, th + ph * 2.0);
+    let mut x = br.center().x as f32 - w / 2.0;
+    x = x.clamp(mr.l as f32, (mr.r as f32 - w).max(mr.l as f32));
+    let below = tb.rect.b as f32 + 6.0 * s;
+    let y = if below + h <= mr.b as f32 { below } else { tb.rect.t as f32 - 6.0 * s - h };
+    let rr = D2D1_ROUNDED_RECT { rect: rf(x, y, x + w, y + h), radiusX: 6.0 * s, radiusY: 6.0 * s };
+    pen.brush.SetColor(&colorf(DEEP, 0.96));
+    rt.FillRoundedRectangle(&rr, &pen.brush);
+    pen.brush.SetColor(&colorf(BAR_LINE, 1.0));
+    rt.DrawRoundedRectangle(&rr, &pen.brush, 1.0, None);
+    pen.brush.SetColor(&colorf(ICON, 1.0));
+    let fmt = gfx.font(fs, false);
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    rt.DrawText(&wide, &fmt, &rf(x + pw, y + ph, x + w, y + h), &pen.brush, D2D1_DRAW_TEXT_OPTIONS_NONE, windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
 }
 
 /// The toolbar: background, separator and the buttons. `tool` is the active tool, `hover` the button under the
@@ -1825,6 +1867,7 @@ unsafe fn draw_icon(gfx: &Gfx, rt: &ID2D1RenderTarget, pen: &Pen, btn: Btn, r: &
         Btn::Undo => Glyph::Undo2,
         Btn::Copy => Glyph::Copy,
         Btn::CopyText => Glyph::ScanText,
+        Btn::Qr => Glyph::ScanQrCode,
         Btn::Pin => Glyph::Pin,
         Btn::Save => Glyph::Download,
         Btn::Close => Glyph::X,
@@ -1950,7 +1993,7 @@ mod tests {
     fn toolbar_size_scales_with_dpi() {
         let (w1, h1) = toolbar_size(1.0, Kit::Full);
         let (w2, h2) = toolbar_size(2.0, Kit::Full);
-        assert!(w1 > 300 && w1 < 560, "{w1}");
+        assert!(w1 > 300 && w1 < 600, "{w1}");
         assert_eq!(h1, 34 + 14);
         assert!((w2 - 2 * w1).abs() <= 6 && (h2 - 2 * h1).abs() <= 2);
     }
@@ -1959,7 +2002,7 @@ mod tests {
     fn toolbar_buttons_fit_inside() {
         let (w, h) = toolbar_size(1.25, Kit::Full);
         let tb = build_toolbar(rect(100, 100, 100 + w, 100 + h), 0, 1.25, Kit::Full);
-        assert_eq!(tb.buttons.len(), 14);
+        assert_eq!(tb.buttons.len(), 15);
         assert_eq!(build_toolbar(rect(0, 0, 900, 90), 0, 1.0, Kit::Viewer).buttons.len(), 11);
         assert_eq!(build_toolbar(rect(0, 0, 900, 90), 0, 1.0, Kit::Start).buttons.len(), 2);
         for (_, r) in &tb.buttons {
@@ -1988,11 +2031,12 @@ mod tests {
             ("pen", Kit::Full, Tool::Pen, None, false),
             ("move", Kit::Full, Tool::Move, Some(Btn::Copy), true),
             ("start", Kit::Start, Tool::Move, Some(Btn::Start), true),
+            ("noqr", Kit::Full, Tool::Move, Some(Btn::Qr), true),
         ];
         for scale in [1.0f32, 1.25, 1.5] {
             for (name, kit, tool, hover, undo_off) in states {
                 let (tw, th) = toolbar_size(scale, kit);
-                let (w, h) = (tw as u32 + 40, th as u32 + 40);
+                let (w, h) = (tw as u32 + 40, th as u32 + 90);
                 let tb = build_toolbar(rect(20, 20, 20 + tw, 20 + th), 0, scale, kit);
                 unsafe {
                     let bmp = gfx.wic.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad).unwrap();
@@ -2013,6 +2057,9 @@ mod tests {
                     pen.brush.SetColor(&colorf(0x3b4656, 1.0));
                     rt.FillRectangle(&rf(0.0, h as f32 / 2.0, w as f32, h as f32), &pen.brush);
                     draw_toolbar_bar(&gfx, &rt, &pen, &tb, tool, hover, undo_off, 0xff3b30);
+                    if name == "noqr" {
+                        draw_tip(&gfx, &rt, &pen, &tb, rect(0, 0, w as i32, h as i32), Btn::Qr, strings::tr(Lang::En).qr_none);
+                    }
                     rt.EndDraw(None, None).unwrap();
                     let region = WICRect { X: 0, Y: 0, Width: w as i32, Height: h as i32 };
                     let lock = bmp.Lock(&region, WICBitmapLockRead.0 as u32).unwrap();

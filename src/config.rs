@@ -35,6 +35,8 @@ pub struct Config {
     pub save_dir: String,
     pub format: Format,
     pub copy_on_save: bool,
+    /// Open a scanned QR code in the browser when it is an http(s) link.
+    pub qr_open_link: bool,
     /// Interface language code (`en`, `ru`, `uk`); `None` until first resolved.
     pub language: Option<String>,
     pub theme: ThemeMode,
@@ -55,6 +57,7 @@ impl Default for Config {
             save_dir: String::new(),
             format: Format::Png,
             copy_on_save: false,
+            qr_open_link: false,
             language: None,
             theme: ThemeMode::System,
             check_updates: true,

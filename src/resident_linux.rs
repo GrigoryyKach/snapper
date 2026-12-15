@@ -596,8 +596,12 @@ fn capture_done(s: &mut State, d: Done) {
     }
     s.cfg.last_color = disk.last_color;
     s.cfg.last_stroke = disk.last_stroke;
-    let Some(img) = &d.image else { return };
     let t = strings::tr(s.lang);
+    if d.action == Action::Qr {
+        qr_done(s.cfg.qr_open_link, t, &d.qr);
+        return;
+    }
+    let Some(img) = &d.image else { return };
     match d.action {
         Action::Copy => {
             if crate::clipboard::copy_image(img).is_err() {
@@ -605,7 +609,21 @@ fn capture_done(s: &mut State, d: Done) {
             }
         }
         Action::Save => save_image(s, img),
-        Action::Cancel => {}
+        Action::Cancel | Action::Qr => {}
+    }
+}
+
+/// Copies the scanned texts (one per line), opens the first web link when the setting is on.
+fn qr_done(open_link: bool, t: &strings::S, texts: &[String]) {
+    let Some(first) = texts.first() else { return };
+    if crate::clipboard::copy_text(&texts.join("\n")).is_err() {
+        return notify("Snapper", t.copy_failed, None);
+    }
+    notify("Snapper", &t.qr_copied.replace("{t}", &crate::qr::short(first)), None);
+    if open_link {
+        if let Some(url) = texts.iter().find(|x| crate::qr::is_web_url(x)) {
+            crate::qr::open_url(url);
+        }
     }
 }
 
@@ -668,6 +686,13 @@ fn notify(title: &str, body: &str, reveal: Option<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qr_action_round_trips_and_unknown_names_cancel() {
+        assert_eq!(Action::parse("qr"), Action::Qr);
+        assert_eq!(Action::parse(Action::Qr.name()), Action::Qr);
+        assert_eq!(Action::parse("nonsense"), Action::Cancel);
+    }
 
     #[test]
     fn messages_parse() {

@@ -28,12 +28,13 @@ pub enum Glyph {
     Play,
     ArrowDownFromLine,
     ScanText,
+    ScanQrCode,
     /// `pin`, tilted 45 degrees with the head to the upper right, as in the NIMVORO launcher.
     Pin,
 }
 
 impl Glyph {
-    pub const ALL: [Glyph; 14] = [
+    pub const ALL: [Glyph; 15] = [
         Glyph::Move,
         Glyph::Pen,
         Glyph::ArrowUpRight,
@@ -47,6 +48,7 @@ impl Glyph {
         Glyph::Play,
         Glyph::ArrowDownFromLine,
         Glyph::ScanText,
+        Glyph::ScanQrCode,
         Glyph::Pin,
     ];
 
@@ -112,6 +114,17 @@ impl Glyph {
                 Path("M7 8h8"),
                 Path("M7 12h10"),
                 Path("M7 16h6"),
+            ],
+            // scan-qr-code.svg: <rect width="5" height="5" x="7" y="7" rx="1" />
+            Glyph::ScanQrCode => &[
+                Path("M17 12v4a1 1 0 0 1-1 1h-4"),
+                Path("M17 3h2a2 2 0 0 1 2 2v2"),
+                Path("M17 8V7"),
+                Path("M21 17v2a2 2 0 0 1-2 2h-2"),
+                Path("M3 7V5a2 2 0 0 1 2-2h2"),
+                Path("M7 17h.01"),
+                Path("M7 21H5a2 2 0 0 1-2-2v-2"),
+                Rect { x: 7.0, y: 7.0, w: 5.0, h: 5.0, rx: 1.0, ry: 1.0 },
             ],
             // pin.svg
             Glyph::Pin => &[
@@ -425,6 +438,7 @@ mod tests {
             (Glyph::Play, 1),
             (Glyph::ArrowDownFromLine, 3),
             (Glyph::ScanText, 7),
+            (Glyph::ScanQrCode, 8),
             (Glyph::Pin, 2),
         ];
         assert_eq!(counts.len(), Glyph::ALL.len());

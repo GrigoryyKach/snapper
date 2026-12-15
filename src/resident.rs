@@ -395,13 +395,15 @@ pub fn capture_done(d: Done) {
         }
         return;
     }
-    if d.action == Action::Pin {
+    if d.action == Action::Qr {
+        qr_done(d.qr);
+    } else if d.action == Action::Pin {
         if let (Some(img), Some(r), Some(lang)) = (d.image, d.rect, with(|s| s.lang)) {
             crate::pin::open(img, r, lang);
         }
     } else if let Some(img) = &d.image {
         match d.action {
-            Action::Scroll | Action::CopyText | Action::Pin => {}
+            Action::Scroll | Action::CopyText | Action::Pin | Action::Qr => {}
             Action::Copy => {
                 if crate::clipboard::copy_image(img).is_err() {
                     with(|s| balloon(s, "Snapper", strings::tr(s.lang).copy_failed, BalloonKind::None));
@@ -417,6 +419,28 @@ pub fn capture_done(d: Done) {
     if let Some(h) = with(|s| s.hwnd) {
         unsafe {
             let _ = SetTimer(Some(h), TIMER_PREWARM, 1500, None);
+        }
+    }
+}
+
+/// Shows a balloon with the text built from the current language's strings.
+pub fn notify(text: impl FnOnce(&strings::S) -> String) {
+    with(|s| {
+        let t = text(strings::tr(s.lang));
+        balloon(s, "Snapper", &t, BalloonKind::None)
+    });
+}
+
+/// Copies the scanned texts (one per line), opens the first one when it is a web link and the setting is on.
+fn qr_done(texts: Vec<String>) {
+    let Some(first) = texts.first() else { return };
+    if crate::clipboard::copy_text(&texts.join("\n")).is_err() {
+        return notify(|t| t.copy_failed.to_string());
+    }
+    notify(|t| t.qr_copied.replace("{t}", &crate::qr::short(first)));
+    if with(|s| s.cfg.qr_open_link) == Some(true) {
+        if let Some(url) = texts.iter().find(|t| crate::qr::is_web_url(t)) {
+            crate::qr::open_url(url);
         }
     }
 }
