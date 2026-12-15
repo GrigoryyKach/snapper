@@ -1261,7 +1261,7 @@ mod tests {
     fn toolbar_fits_its_buttons() {
         let (w, h) = toolbar_size();
         let tb = build_toolbar(rect(100, 100, 100 + w, 100 + h));
-        assert_eq!(tb.buttons.len(), 11);
+        assert_eq!(tb.buttons.len(), 12);
         assert!(tb.buttons.iter().all(|(_, r)| tb.rect.contains_rect(r)));
         let pop = build_popover(&tb, rect(0, 0, 1920, 1080));
         assert_eq!((pop.swatches.len(), pop.strokes.len()), (10, 3));
@@ -1270,7 +1270,7 @@ mod tests {
 
     #[test]
     fn action_names_roundtrip() {
-        for a in [Action::Copy, Action::Save, Action::Cancel] {
+        for a in [Action::Copy, Action::Save, Action::Cancel, Action::Qr] {
             assert_eq!(Action::parse(a.name()), a);
         }
         assert_eq!(Action::parse("garbage"), Action::Cancel);
