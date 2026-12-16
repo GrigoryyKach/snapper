@@ -566,7 +566,8 @@ fn key_chip(ui: &mut Ui, text: &str, active: bool, p: &Pal) {
 fn hotkey_line(ui: &mut Ui, p: &Pal, title: &str, hint: &str, record: &str, chip: &str, active: bool) -> bool {
     let mut clicked = false;
     let w = ui.available_width();
-    ui.horizontal(|ui| {
+    // Rows share the button label, so the title keeps their widget ids apart.
+    ui.push_id(title, |ui| ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width(w - 208.0);
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -577,7 +578,7 @@ fn hotkey_line(ui: &mut Ui, p: &Pal, title: &str, hint: &str, record: &str, chip
             clicked = theme::button(ui, record, Btn::Secondary, p).clicked();
             key_chip(ui, chip, active, p);
         });
-    });
+    }));
     clicked
 }
 
@@ -699,6 +700,38 @@ mod tests {
             }
             // Error text sits on the page only.
             assert!(theme::contrast(pal.negative, pal.bg) >= 4.5, "{name}: negative on bg");
+        }
+    }
+
+    /// Two rows with the same button label: a click must reach only the row under the pointer.
+    #[test]
+    fn hotkey_lines_have_separate_buttons() {
+        let ctx = egui::Context::default();
+        let p = Pal::dark();
+        let run = |ctx: &egui::Context, click: Option<egui::Pos2>| {
+            let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0))), ..Default::default() };
+            if let Some(pos) = click {
+                input.events.push(egui::Event::PointerMoved(pos));
+                for pressed in [true, false] {
+                    input.events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+                }
+            }
+            let (mut ys, mut hits) = ([0.0; 2], [false; 2]);
+            let mut out = ctx.run_ui(input, |ui| {
+                for (i, title) in ["Main", "Scroll"].into_iter().enumerate() {
+                    ys[i] = ui.cursor().top() + 20.0;
+                    hits[i] = hotkey_line(ui, &p, title, "hint", "Change", "X", false);
+                }
+            });
+            out.textures_delta.clear();
+            (ys, hits)
+        };
+        for i in 0..2 {
+            let (ys, _) = run(&ctx, None);
+            let (_, hits) = run(&ctx, Some(egui::pos2(560.0, ys[i])));
+            let mut want = [false; 2];
+            want[i] = true;
+            assert_eq!(hits, want, "click on row {i}");
         }
     }
 }
