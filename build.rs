@@ -46,6 +46,18 @@ fn gnu_skip_default_manifest() {
 }
 
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/native.m");
+        let obj = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("native.o");
+        assert!(std::process::Command::new("clang")
+            .args(["-fobjc-arc", "-c", "src/native.m", "-o"]).arg(&obj)
+            .status().unwrap().success());
+        println!("cargo:rustc-link-arg={}", obj.display());
+        for framework in ["QuartzCore", "AppKit", "Vision", "Foundation"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+        return;
+    }
     gnu_skip_default_manifest();
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=app.manifest");

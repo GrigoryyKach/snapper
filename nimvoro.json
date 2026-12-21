@@ -52,7 +52,8 @@
   "asset": "Snapper-win-x64.zip",
   "platforms": [
     "windows",
-    "linux"
+    "linux",
+    "macos"
   ],
   "linux": {
     "asset": "Snapper-linux-x64.tar.gz",
@@ -146,5 +147,12 @@
         "requirements": "Linux x86_64 (X11 або Wayland) з GTK 3 (libgtk-3-0), libxdo3 і libayatana-appindicator3 для значка в треї (у GNOME потрібне розширення AppIndicator); у Wayland рекомендовано wl-clipboard"
       }
     }
+  },
+  "macos": {
+    "asset": "Snapper-macos-arm64.tar.gz",
+    "exe": "Snapper.app",
+    "requirements": [
+      "macOS · Apple Silicon"
+    ]
   }
 }

@@ -103,7 +103,8 @@ impl<T> Table<T> {
 /// `language` from the marker `<exe dir>\.nimvoro.json` written by the NIMVORO launcher.
 pub fn marker_language() -> Option<Lang> {
     let exe = std::env::current_exe().ok()?;
-    let text = std::fs::read_to_string(exe.parent()?.join(".nimvoro.json")).ok()?;
+    let dir = if cfg!(target_os="macos") { exe.ancestors().nth(4)? } else { exe.parent()? };
+    let text = std::fs::read_to_string(dir.join(".nimvoro.json")).ok()?;
     let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
     Lang::from_code(v.get("language")?.as_str()?)
 }

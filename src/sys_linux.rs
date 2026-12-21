@@ -55,6 +55,7 @@ pub fn autostart_desktop(exec_line: &str) -> String {
 }
 
 fn autostart_path() -> Option<PathBuf> {
+    if cfg!(target_os="macos"){return Some(dirs::home_dir()?.join("Library/LaunchAgents/local.snapper.plist"));}
     Some(dirs::config_dir()?.join("autostart").join("snapper.desktop"))
 }
 
@@ -77,6 +78,14 @@ pub fn set_autostart(on: bool) -> bool {
         if std::fs::create_dir_all(d).is_err() {
             return false;
         }
+    }
+    if cfg!(target_os="macos"){
+        let path=exe.to_string_lossy().replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;");
+        let xml=format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>Label</key><string>local.snapper</string>
+<key>ProgramArguments</key><array><string>{path}</string><string>--minimized</string></array>
+<key>RunAtLoad</key><true/></dict></plist>"#);
+        return std::fs::write(&p,xml).is_ok();
     }
     std::fs::write(&p, autostart_desktop(&line)).is_ok()
 }
@@ -160,6 +169,7 @@ pub fn read_status() -> Option<HotkeyStatus> {
 // ───────────────────────── opening things ─────────────────────────
 
 fn spawn_quiet(prog: &str, args: &[&std::ffi::OsStr]) {
+    let prog = if cfg!(target_os="macos") && prog=="xdg-open" {"/usr/bin/open"} else {prog};
     let _ = Command::new(prog).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
@@ -181,6 +191,7 @@ pub fn reveal_file(path: &Path) {
 
 /// True under a Wayland session (compositor-owned screen, no global hotkeys, portal capture).
 pub fn is_wayland() -> bool {
+    if cfg!(target_os="macos"){return false;}
     session_is_wayland(std::env::var("XDG_SESSION_TYPE").ok().as_deref(), std::env::var_os("WAYLAND_DISPLAY").is_some())
 }
 

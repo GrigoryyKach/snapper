@@ -74,7 +74,7 @@ pub fn open_url(url: &str) {
 
 #[cfg(unix)]
 pub fn open_url(url: &str) {
-    let _ = std::process::Command::new("xdg-open").arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    let _ = std::process::Command::new(if cfg!(target_os="macos") { "/usr/bin/open" } else { "xdg-open" }).arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
 }
 
 /// The balloon text: the copied text cut to about 60 characters.

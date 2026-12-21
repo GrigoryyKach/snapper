@@ -27,6 +27,9 @@ impl Shot {
 }
 
 /// Grabs the desktop with the backend that fits the session.
+#[cfg(target_os="macos")]
+pub use crate::macos::grab;
+#[cfg(not(target_os="macos"))]
 pub fn grab() -> Result<Shot, String> {
     if crate::sys::is_wayland() {
         grab_portal()
@@ -37,6 +40,7 @@ pub fn grab() -> Result<Shot, String> {
 
 // ───────────────────────── X11 ─────────────────────────
 
+#[cfg(not(target_os="macos"))]
 pub fn grab_x11() -> Result<Shot, String> {
     use x11rb::connection::Connection;
     use x11rb::protocol::randr::ConnectionExt as _;
@@ -124,6 +128,7 @@ pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
 }
 
 /// Asks the portal for a full-screen screenshot without a dialog where the portal allows it.
+#[cfg(not(target_os="macos"))]
 pub fn grab_portal() -> Result<Shot, String> {
     use ashpd::desktop::screenshot::Screenshot;
     let uri = pollster::block_on(async {

@@ -50,7 +50,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            hotkey: "PrintScreen".into(),
+            hotkey: crate::hotkey::Hotkey::default().format(),
             scroll_hotkey: String::new(),
             scroll_max_height: 30_000,
             autostart: false,

@@ -29,6 +29,8 @@ pub enum Action {
     Save,
     Cancel,
     /// Copy the QR codes found in the selection (`Done::qr`; no image is written).
+    #[cfg(target_os="macos")] Pin,
+    #[cfg(target_os="macos")] CopyText,
     Qr,
 }
 
@@ -38,6 +40,8 @@ impl Action {
             Action::Copy => "copy",
             Action::Save => "save",
             Action::Cancel => "cancel",
+            #[cfg(target_os="macos")] Action::Pin => "pin",
+            #[cfg(target_os="macos")] Action::CopyText => "ocr",
             Action::Qr => "qr",
         }
     }
@@ -45,6 +49,8 @@ impl Action {
         match s {
             "copy" => Action::Copy,
             "save" => Action::Save,
+            #[cfg(target_os="macos")] "pin" => Action::Pin,
+            #[cfg(target_os="macos")] "ocr" => Action::CopyText,
             "qr" => Action::Qr,
             _ => Action::Cancel,
         }
@@ -53,6 +59,7 @@ impl Action {
 
 /// What the resident process reads after the overlay closes.
 pub struct Done {
+    #[cfg(target_os="macos")] pub frame: [f64;4],
     pub action: Action,
     pub image: Option<Image>,
     pub color: u32,
@@ -70,7 +77,7 @@ pub fn out_json(dir: &Path) -> PathBuf {
 
 /// Reads the files the overlay process left in `dir`. A missing result means "cancelled".
 pub fn read_result(dir: &Path) -> Done {
-    let cancelled = Done { action: Action::Cancel, image: None, color: 0xff3b30, stroke: 1, qr: Vec::new() };
+    let cancelled = Done { #[cfg(target_os="macos")] frame:[0.;4], action: Action::Cancel, image: None, color: 0xff3b30, stroke: 1, qr: Vec::new() };
     let Ok(text) = std::fs::read_to_string(out_json(dir)) else { return cancelled };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return cancelled };
     let action = Action::parse(v.get("action").and_then(|a| a.as_str()).unwrap_or("cancel"));
@@ -82,7 +89,7 @@ pub fn read_result(dir: &Path) -> Done {
     } else {
         std::fs::read(out_raw(dir)).ok().and_then(|d| decode_shot(&d)).map(|s| Image { w: s.rect.w() as u32, h: s.rect.h() as u32, bgra: s.bgra })
     };
-    Done { action, image, color, stroke, qr }
+    Done { #[cfg(target_os="macos")] frame: serde_json::from_value(v["frame"].clone()).unwrap_or_default(), action, image, color, stroke, qr }
 }
 
 // ───────────────────────── model ─────────────────────────
@@ -103,6 +110,8 @@ enum Btn {
     Color,
     Undo,
     Copy,
+    #[cfg(target_os="macos")] Pin,
+    #[cfg(target_os="macos")] CopyText,
     Qr,
     Save,
     Close,
@@ -235,6 +244,7 @@ pub fn run(dir: &Path) -> i32 {
     let cfg = Config::load();
     let lang = i18n::resolve(cfg.language.as_deref());
     let (w, h) = (shot.rect.w() as f32, shot.rect.h() as f32);
+    #[cfg(not(target_os="macos"))]
     let single = shot.monitors.len() <= 1;
     let mut vp = egui::ViewportBuilder::default()
         .with_title("Snapper")
@@ -245,10 +255,22 @@ pub fn run(dir: &Path) -> i32 {
         .with_taskbar(false)
         .with_position([0.0, 0.0])
         .with_inner_size([w, h]);
+    #[cfg(target_os="macos")]
+    if let Some([x,y,width,height])=std::fs::read(dir.join("frame.json")).ok().and_then(|b|serde_json::from_slice::<[f32;4]>(&b).ok()){
+        vp=vp.with_position([x,y]).with_inner_size([width,height]);
+    } else { vp=vp.with_fullscreen(true); }
+    #[cfg(not(target_os="macos"))]
     if crate::sys::is_wayland() || single {
         vp = vp.with_fullscreen(true);
     }
     let options = eframe::NativeOptions { viewport: vp, ..Default::default() };
+    #[cfg(target_os="macos")]
+    let options = {
+        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+        let mut options = options;
+        options.event_loop_builder=Some(Box::new(|b| { b.with_activation_policy(ActivationPolicy::Accessory).with_activate_ignoring_other_apps(true); }));
+        options
+    };
     let color = parse_hex_color(&cfg.last_color).unwrap_or(0xff3b30);
     let stroke = (cfg.last_stroke as usize).min(2);
     let dir = dir.to_path_buf();
@@ -548,6 +570,8 @@ impl App {
             }
             Btn::Undo => self.undo(),
             Btn::Copy => self.action = Some(Action::Copy),
+            #[cfg(target_os="macos")] Btn::Pin => self.action = Some(Action::Pin),
+            #[cfg(target_os="macos")] Btn::CopyText => self.action = Some(Action::CopyText),
             Btn::Qr => {
                 // the raw pixels, no annotations
                 let found = self.sel.and_then(|sel| raster::render_output(&self.shot.bgra, self.shot.w(), &sel, &[], None).ok()).map(|i| crate::qr::scan(&i)).unwrap_or_default();
@@ -622,6 +646,7 @@ impl App {
             Key::ArrowRight if editing => self.text_move(1),
             Key::Home if editing => self.text_move(-2),
             Key::End if editing => self.text_move(2),
+            #[cfg(target_os="macos")] Key::C if ctrl && shift && self.sel.is_some() && !editing => self.action = Some(Action::CopyText),
             Key::C if ctrl && self.sel.is_some() && !editing => self.action = Some(Action::Copy),
             Key::S if ctrl && self.sel.is_some() => self.action = Some(Action::Save),
             Key::Z if ctrl && !editing => self.undo(),
@@ -739,7 +764,10 @@ impl App {
         let mut image: Option<Image> = None;
         if !matches!(action, Action::Cancel | Action::Qr) {
             if let Some(sel) = self.sel {
-                image = raster::render_output(&self.shot.bgra, self.shot.w(), &sel, &self.anns, self.font.as_ref()).ok();
+                let anns = self.anns.as_slice();
+                #[cfg(target_os="macos")]
+                let anns = if action == Action::CopyText { &[] } else { anns };
+                image = raster::render_output(&self.shot.bgra, self.shot.w(), &sel, anns, self.font.as_ref()).ok();
             }
         }
         if let Some(img) = &image {
@@ -747,7 +775,17 @@ impl App {
             let _ = std::fs::write(out_raw(&self.dir), encode_shot(&s));
         }
         let ok = image.is_some() || (action == Action::Qr && !self.qr.is_empty());
-        let v = serde_json::json!({ "action": if ok { action.name() } else { "cancel" }, "color": self.color, "stroke": self.stroke, "qr": self.qr });
+        #[cfg(target_os="macos")]
+        let frame = {
+            let [x,y,w,h] = std::fs::read(self.dir.join("frame.json")).ok()
+                .and_then(|b|serde_json::from_slice::<[f64;4]>(&b).ok())
+                .unwrap_or([0.,0.,self.shot.w() as f64,self.shot.h() as f64]);
+            let (sx,sy) = (w/self.shot.w() as f64,h/self.shot.h() as f64);
+            self.sel.map(|r| [x+r.l as f64*sx,y+r.t as f64*sy,r.w() as f64*sx,r.h() as f64*sy])
+        };
+        #[cfg(not(target_os="macos"))]
+        let frame = ();
+        let v = serde_json::json!({ "frame":frame, "action": if ok { action.name() } else { "cancel" }, "color": self.color, "stroke": self.stroke, "qr": self.qr });
         let _ = std::fs::write(out_json(&self.dir), v.to_string());
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
@@ -946,6 +984,8 @@ impl App {
             }
             Btn::Undo => Glyph::Undo2,
             Btn::Copy => Glyph::Copy,
+            #[cfg(target_os="macos")] Btn::Pin => Glyph::Pin,
+            #[cfg(target_os="macos")] Btn::CopyText => Glyph::ScanText,
             Btn::Qr => Glyph::ScanQrCode,
             Btn::Save => Glyph::Download,
             Btn::Close => Glyph::X,
@@ -999,6 +1039,8 @@ impl App {
             Btn::Color => t.t_color,
             Btn::Undo => t.t_undo,
             Btn::Copy => t.t_copy,
+            #[cfg(target_os="macos")] Btn::Pin => t.t_pin,
+            #[cfg(target_os="macos")] Btn::CopyText => t.t_copy_text,
             Btn::Qr => t.t_qr,
             Btn::Save => t.t_save,
             Btn::Close => t.t_close,
@@ -1072,7 +1114,7 @@ fn e_rect(r: &Rect) -> ERect {
 
 // ───────────────────────── toolbar geometry (points) ─────────────────────────
 
-const ITEMS: [Option<Btn>; 13] = [
+const ITEMS: [Option<Btn>; 13 + 2 * cfg!(target_os="macos") as usize] = [
     Some(Btn::Tool(Tool::Move)),
     Some(Btn::Tool(Tool::Pen)),
     Some(Btn::Tool(Tool::Arrow)),
@@ -1083,7 +1125,9 @@ const ITEMS: [Option<Btn>; 13] = [
     None,
     Some(Btn::Undo),
     Some(Btn::Copy),
+    #[cfg(target_os="macos")] Some(Btn::CopyText),
     Some(Btn::Qr),
+    #[cfg(target_os="macos")] Some(Btn::Pin),
     Some(Btn::Save),
     Some(Btn::Close),
 ];
@@ -1201,8 +1245,9 @@ impl eframe::App for App {
             // keep the toolbar hit boxes in step with the selection while the pointer moves
             self.layout();
         }
-        if copy_event && self.text.is_none() && !self.hex_focus && self.sel.is_some() {
-            self.action = Some(Action::Copy);
+        if copy_event && self.action.is_none() && self.text.is_none() && !self.hex_focus && self.sel.is_some() {
+            #[cfg(target_os="macos")] if mods.shift { self.action = Some(Action::CopyText); }
+            self.action.get_or_insert(Action::Copy);
         }
         let _ = mods;
         if self.note.is_some_and(|(_, at)| at.elapsed() > std::time::Duration::from_millis(2500)) {
@@ -1261,7 +1306,7 @@ mod tests {
     fn toolbar_fits_its_buttons() {
         let (w, h) = toolbar_size();
         let tb = build_toolbar(rect(100, 100, 100 + w, 100 + h));
-        assert_eq!(tb.buttons.len(), 12);
+        assert_eq!(tb.buttons.len(), if cfg!(target_os="macos") { 14 } else { 12 });
         assert!(tb.buttons.iter().all(|(_, r)| tb.rect.contains_rect(r)));
         let pop = build_popover(&tb, rect(0, 0, 1920, 1080));
         assert_eq!((pop.swatches.len(), pop.strokes.len()), (10, 3));
@@ -1270,7 +1315,7 @@ mod tests {
 
     #[test]
     fn action_names_roundtrip() {
-        for a in [Action::Copy, Action::Save, Action::Cancel, Action::Qr] {
+        for a in [Action::Copy, Action::Save, Action::Cancel, Action::Qr, #[cfg(target_os="macos")] Action::CopyText, #[cfg(target_os="macos")] Action::Pin] {
             assert_eq!(Action::parse(a.name()), a);
         }
         assert_eq!(Action::parse("garbage"), Action::Cancel);
