@@ -193,9 +193,13 @@ pub fn complete(id: &str, repo: &str, r: Release) -> Option<Release> {
     if r.assets.is_empty() { fetch_release(id, repo) } else { Some(r) }
 }
 
-/// The archive for this platform: `*-win-x64.zip` or `*-linux-x64.tar.gz`.
-pub fn pick_asset(r: &Release, windows: bool) -> Option<&Asset> {
-    let suffix = if windows { "-win-x64.zip" } else { "-linux-x64.tar.gz" };
+/// The archive for `os` (`std::env::consts::OS`): `*-win-x64.zip`, `*-macos-arm64.tar.gz` or `*-linux-x64.tar.gz`.
+pub fn pick_asset<'a>(r: &'a Release, os: &str) -> Option<&'a Asset> {
+    let suffix = match os {
+        "windows" => "-win-x64.zip",
+        "macos" => "-macos-arm64.tar.gz",
+        _ => "-linux-x64.tar.gz",
+    };
     r.assets.iter().find(|a| a.name.ends_with(suffix))
 }
 
@@ -533,7 +537,7 @@ fn download(a: &Asset, to: &Path, shared: &Shared, allow_http: bool) -> Result<(
 
 /// Everything up to and including the swap. Returns the path to relaunch.
 pub fn install(id: &str, release: &Release, shared: &Shared, dir: &Path, exe: &Path, allow_http: bool) -> Result<(), UpdateError> {
-    let asset = pick_asset(release, cfg!(windows)).ok_or(UpdateError::NoAsset)?;
+    let asset = pick_asset(release, std::env::consts::OS).ok_or(UpdateError::NoAsset)?;
     if asset.digest.is_none() {
         return Err(UpdateError::NoDigest);
     }
@@ -653,10 +657,12 @@ mod tests {
 
     #[test]
     fn picks_platform_asset() {
-        let r = release(&["App-win-x64.zip", "App-linux-x64.tar.gz", "notes.txt"]);
-        assert_eq!(pick_asset(&r, true).unwrap().name, "App-win-x64.zip");
-        assert_eq!(pick_asset(&r, false).unwrap().name, "App-linux-x64.tar.gz");
-        assert!(pick_asset(&release(&["notes.txt"]), true).is_none());
+        let r = release(&["App-win-x64.zip", "App-linux-x64.tar.gz", "App-macos-arm64.tar.gz", "notes.txt"]);
+        assert_eq!(pick_asset(&r, "windows").unwrap().name, "App-win-x64.zip");
+        assert_eq!(pick_asset(&r, "linux").unwrap().name, "App-linux-x64.tar.gz");
+        assert_eq!(pick_asset(&r, "macos").unwrap().name, "App-macos-arm64.tar.gz");
+        assert!(pick_asset(&release(&["notes.txt"]), "windows").is_none());
+        assert!(pick_asset(&release(&["App-linux-x64.tar.gz"]), "macos").is_none());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! and self-update (`selfupdate.rs`) when the launcher is not installed.
 //!
 //! Copied byte for byte into every Rust tool of the suite. Needs no egui and no HTTP crate:
-//! the request is made by `curl` (`curl.exe` on Windows), which ships with Windows and with Linux. The contract is described in
+//! the request is made by `curl` (`curl.exe` on Windows), which ships with Windows, macOS and Linux. The contract is described in
 //! `nimvoro/docs/ADDING_A_TOOL.md`; the self-update in `tasks/selfupdate-design.md`.
 //!
 //! # Usage
@@ -100,17 +100,13 @@ impl Updater {
         self.set(UpdateState::Checking);
         let me = self.clone();
         std::thread::spawn(move || {
-            let st = match selfupdate::fetch_latest(me.id, me.repo) {
-                Some(r) if is_newer(&r.tag, me.current) && (!cfg!(target_os="macos") || r.assets.iter().any(|a| a.name.ends_with("-macos-arm64.tar.gz"))) => {
-                    let st = UpdateState::Available { version: r.tag.trim_start_matches('v').to_string(), url: r.html_url.clone() };
-                    if let Ok(mut g) = me.release.lock() {
-                        *g = Some(r);
-                    }
-                    st
+            let latest = selfupdate::fetch_latest(me.id, me.repo);
+            let (st, release) = check_result(std::env::consts::OS, me.current, latest, |r| selfupdate::complete(me.id, me.repo, r));
+            if release.is_some() {
+                if let Ok(mut g) = me.release.lock() {
+                    *g = release;
                 }
-                Some(_) => UpdateState::UpToDate,
-                None => UpdateState::Failed,
-            };
+            }
             let found = matches!(st, UpdateState::Available { .. });
             me.set(st);
             // Test hook: `<ID>_AUTO_UPDATE=1` starts the update as soon as a newer version is found.
@@ -136,7 +132,8 @@ impl Updater {
             return false;
         }
         let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from));
-        let writable = !cfg!(target_os="macos") && dir.as_deref().is_some_and(selfupdate::dir_writable);
+        // No self-update on macOS: it would replace files inside the signed `.app`.
+        let writable = !cfg!(target_os = "macos") && dir.as_deref().is_some_and(selfupdate::dir_writable);
         match selfupdate::choose_route(launcher_path(), writable) {
             Route::Launcher(exe) => {
                 if let Some(f) = self.restart.before {
@@ -236,6 +233,29 @@ impl Updater {
             UpdateState::Failed => t.failed.to_string(),
         }
     }
+}
+
+/// The state after a check, and the release to keep for `apply()`. `complete` adds the file list: macOS needs
+/// it, because a newer release counts there only once its file is published.
+fn check_result(
+    os: &str,
+    current: &str,
+    latest: Option<Release>,
+    complete: impl FnOnce(Release) -> Option<Release>,
+) -> (UpdateState, Option<Release>) {
+    let Some(mut r) = latest else { return (UpdateState::Failed, None) };
+    if !is_newer(&r.tag, current) {
+        return (UpdateState::UpToDate, None);
+    }
+    if os == "macos" {
+        let Some(full) = complete(r) else { return (UpdateState::Failed, None) };
+        if selfupdate::pick_asset(&full, os).is_none() {
+            return (UpdateState::UpToDate, None);
+        }
+        r = full;
+    }
+    let st = UpdateState::Available { version: r.tag.trim_start_matches('v').to_string(), url: r.html_url.clone() };
+    (st, Some(r))
 }
 
 /// Captions shared by all tools. `{v}` is replaced with a version number.
@@ -368,7 +388,8 @@ pub fn strings(lang: Lang) -> &'static Strings {
 }
 
 /// Folder of the NIMVORO launcher data: `%APPDATA%\NIMVORO` on Windows,
-/// `$XDG_CONFIG_HOME/NIMVORO` (default `~/.config/NIMVORO`) on Linux.
+/// `$XDG_CONFIG_HOME/NIMVORO` (default `~/.config/NIMVORO`) on Linux,
+/// `~/Library/Application Support/NIMVORO` on macOS.
 fn launcher_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -376,7 +397,9 @@ fn launcher_dir() -> Option<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        if cfg!(target_os="macos") { return Some(dirs::config_dir()?.join("NIMVORO")); }
+        if cfg!(target_os = "macos") {
+            return Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/NIMVORO"));
+        }
         let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
             Some(x) => PathBuf::from(x),
             None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
@@ -420,12 +443,38 @@ fn open_url(url: &str) {
     #[cfg(windows)]
     let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).creation_flags(CREATE_NO_WINDOW).spawn();
     #[cfg(not(windows))]
-    let _ = Command::new(if cfg!(target_os="macos") { "/usr/bin/open" } else { "xdg-open" }).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let _ = Command::new(if cfg!(target_os = "macos") { "/usr/bin/open" } else { "xdg-open" }).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer;
+    use super::{UpdateState, check_result, is_newer};
+    use crate::selfupdate::{Asset, Release};
+
+    fn release(names: &[&str]) -> Release {
+        let assets = names.iter().map(|n| Asset { name: n.to_string(), url: String::new(), size: 1, digest: None }).collect();
+        Release { tag: "v2.0.0".into(), html_url: "u".into(), assets }
+    }
+
+    #[test]
+    fn macos_needs_the_published_file() {
+        let check = |full: Option<Release>| check_result("macos", "1.0.0", Some(release(&[])), |_| full);
+        let (st, kept) = check(Some(release(&["App-win-x64.zip", "App-macos-arm64.tar.gz"])));
+        assert_eq!(st, UpdateState::Available { version: "2.0.0".into(), url: "u".into() });
+        assert_eq!(kept.map(|r| r.assets.len()), Some(2));
+        assert_eq!(check(Some(release(&["App-win-x64.zip", "App-linux-x64.tar.gz"]))).0, UpdateState::UpToDate);
+        assert_eq!(check(None).0, UpdateState::Failed);
+    }
+
+    #[test]
+    fn other_systems_do_not_ask_for_the_file_list() {
+        for os in ["windows", "linux"] {
+            let (st, kept) = check_result(os, "1.0.0", Some(release(&[])), |_| panic!("API call"));
+            assert!(matches!(st, UpdateState::Available { .. }) && kept.is_some());
+        }
+        assert_eq!(check_result("macos", "2.0.0", Some(release(&[])), |_| panic!("API call")).0, UpdateState::UpToDate);
+        assert_eq!(check_result("macos", "1.0.0", None, |_| panic!("API call")).0, UpdateState::Failed);
+    }
 
     #[test]
     fn compares_versions() {
