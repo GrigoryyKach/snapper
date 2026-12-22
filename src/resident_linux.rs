@@ -215,7 +215,9 @@ struct State {
     items: Items,
     _tray: Option<TrayIcon>,
     rx: Receiver<Msg>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // portal shortcut only
     tx: Sender<Msg>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     portal_started: bool,
     update_item_visible: bool,
 }
@@ -297,9 +299,10 @@ fn setup(listener:std::os::unix::net::UnixListener,capture_on_start:bool)->State
         &PredefinedMenuItem::separator(),
         &items.exit,
     ]);
-    let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip(t.tray_tip.replace("{hk}", &crate::hotkey::label(&cfg.hotkey)));
+    let builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip(t.tray_tip.replace("{hk}", &crate::hotkey::label(&cfg.hotkey)));
     #[cfg(not(target_os="macos"))]
-    let mut builder=builder.with_title("Snapper");
+    let builder=builder.with_title("Snapper");
+    let mut builder = builder;
     if let Some(i) = load_icon() {
         builder = builder.with_icon(i);
     }

@@ -1,7 +1,8 @@
 name: Release
 
-# Builds the Windows and Linux binaries and publishes one GitHub Release when a vX.Y.Z tag is pushed.
-# The NIMVORO launcher downloads Snapper-win-x64.zip (Windows) or Snapper-linux-x64.tar.gz (Linux) from the release (names set in nimvoro.json).
+# Builds the Windows, Linux and macOS binaries and publishes one GitHub Release when a vX.Y.Z tag is pushed.
+# The NIMVORO launcher downloads Snapper-win-x64.zip (Windows), Snapper-linux-x64.tar.gz (Linux) or
+# Snapper-macos-arm64.tar.gz (macOS, Apple Silicon) from the release (names set in nimvoro.json).
 on:
   push:
     tags: ["v*"]
@@ -92,8 +93,73 @@ jobs:
           name: linux
           path: Snapper-linux-x64.tar.gz
 
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version matches the tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          v=$(grep -m1 -E '^version[[:space:]]*=' Cargo.toml | sed -E 's/.*"(.+)".*/\1/')
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$v" ]; then
+            echo "Tag $REF_NAME does not match version $v"
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --release
+
+      # Vision OCR and the pin window from src/native.m. A headless runner may not allow it, so it never fails the build.
+      - name: Native test
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          clang -fobjc-arc tests/native_mac.m -framework AppKit -framework Vision -framework QuartzCore -framework Foundation -o "$RUNNER_TEMP/native_mac"
+          "$RUNNER_TEMP/native_mac"
+
+      - name: Package
+        run: |
+          bash package-macos.sh
+          cp target/release/Snapper-macos-arm64.tar.gz .
+
+      # The resident asks for Screen Recording only when a capture is taken, so a plain start cannot block on the prompt.
+      - name: Smoke test
+        timeout-minutes: 5
+        run: |
+          tmp=$(mktemp -d)
+          tar -xzf Snapper-macos-arm64.tar.gz -C "$tmp"
+          codesign --verify --strict "$tmp/Snapper.app"
+          SNAPPER_DATA_DIR="$tmp/data" "$tmp/Snapper.app/Contents/MacOS/Snapper" &
+          pid=$!
+          sleep 8
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "Snapper exited during the first 8 seconds"
+            exit 1
+          fi
+          screencapture -x macos-smoke.png || echo "screenshot failed"
+          pkill -P "$pid" || true
+          kill "$pid"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Snapper-macos-arm64.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-smoke
+          path: macos-smoke.png
+          if-no-files-found: ignore
+
   publish:
-    needs: [windows, linux]
+    needs: [windows, linux, macos]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -101,6 +167,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: "{windows,linux,macos}"
           merge-multiple: true
 
       - name: Publish release
@@ -113,4 +180,4 @@ jobs:
           if [[ "$tag" != v* ]]; then
             tag="v$(grep -m1 -E '^version\s*=' Cargo.toml | sed -E 's/.*"(.+)".*/\1/')"
           fi
-          gh release create "$tag" dist/Snapper-win-x64.zip dist/Snapper-linux-x64.tar.gz --title "Snapper $tag" --generate-notes --verify-tag
+          gh release create "$tag" dist/Snapper-win-x64.zip dist/Snapper-linux-x64.tar.gz dist/Snapper-macos-arm64.tar.gz --title "Snapper $tag" --generate-notes --verify-tag

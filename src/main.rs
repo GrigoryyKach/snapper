@@ -1,4 +1,4 @@
-//! Snapper: a lightweight region screenshot tool that lives in the tray (Windows and Linux).
+//! Snapper: a lightweight region screenshot tool that lives in the tray (Windows, Linux and macOS).
 //!
 //! Modes in one executable:
 //! - resident (default): tray icon, global hotkey and the capture overlay;

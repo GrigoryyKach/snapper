@@ -1,6 +1,6 @@
 # Snapper
 
-A lightweight region screenshot tool for Windows and Linux that lives in the tray. Press a hotkey, every monitor darkens, drag a rectangle,
+A lightweight region screenshot tool for Windows, Linux and macOS that lives in the tray. Press a hotkey, every monitor darkens, drag a rectangle,
 draw on it if you like, and copy or save the result. One executable, no dependencies, works offline.
 
 Written in Rust. The resident process is plain Win32 (hidden window, tray icon, global hotkey) and draws the capture overlay with
@@ -12,13 +12,35 @@ Interface icons are from [Lucide](https://lucide.dev) (ISC licence, `assets/font
 On Linux the same app is built from a second backend (`*_linux.rs`): the capture comes from X11 (`GetImage`, RandR) or the Wayland
 screenshot portal, the overlay is an egui window (`Snapper --overlay`, started by the resident process), annotations are drawn
 on the CPU with tiny-skia, the tray uses StatusNotifier/AppIndicator and the clipboard uses `arboard` (or `wl-copy` on Wayland).
-The pure model code (`geom.rs`, `ann.rs`, `files.rs`, `hotkey.rs`, `config.rs`) is shared by both platforms.
+macOS uses the same backend plus `macos.rs`, `mac_resident.rs` and `native.m` (`screencapture`, Apple Vision OCR, the pin window).
+The pure model code (`geom.rs`, `ann.rs`, `files.rs`, `hotkey.rs`, `config.rs`) is shared by all platforms.
 
 ## Platforms
 
 - **Windows** 10/11 x64: `Snapper-win-x64.zip` from the release, or via the NIMVORO launcher.
 - **Linux** x86_64, X11 and Wayland (built on Ubuntu 22.04, so glibc 2.35 or newer): `Snapper-linux-x64.tar.gz` from the release,
   or via the NIMVORO launcher.
+- **macOS** on Apple Silicon only: `Snapper-macos-arm64.tar.gz` from the release, or via the NIMVORO launcher (recommended).
+
+### macOS
+
+The recommended way is to install Snapper with the NIMVORO launcher. If you download the archive in a browser instead, unpack it and
+move `Snapper.app` to Applications. The app is signed ad hoc and not notarized, so macOS blocks the first start: open
+**System Settings > Privacy & Security** and press **Open Anyway**.
+
+The first capture asks for the **Screen Recording** permission (System Settings > Privacy & Security); allow it and restart Snapper.
+**After an update macOS may ask for this permission again**, because every build has a new ad hoc signature.
+
+What is different on macOS:
+
+- Default hotkey `Control+Option+X`; in the overlay use `⌘C`, `⌘S`, `⌘Z`, `⌘Y` and `⌘Shift+C` instead of `Ctrl`.
+- A capture takes the display under the pointer; a selection cannot span several monitors.
+- There is no scrolling capture.
+- **Copy text** is offline OCR (Apple Vision); **Scan QR code** and **Pin** work.
+- Left click on the menu bar icon starts a capture, right click opens the menu.
+- "Start when you log in" writes `~/Library/LaunchAgents/local.snapper.plist`.
+- The config is in `~/Library/Application Support/Snapper/`, screenshots in `~/Pictures/Snapper`.
+- There is no built-in self-update: the **Update** button uses the NIMVORO launcher, or opens the release page without it.
 
 ### Linux
 
@@ -69,9 +91,9 @@ cargo build --release
 | Colour | 10 presets plus a HEX field; three stroke widths (also set the text size). The choice is remembered and applies to every tool |
 | Undo | Multi-level (`Ctrl+Z`, redo with `Ctrl+Y`) |
 | Scrolling capture (Windows) | Start a scrolling capture of the selected area |
-| Copy text (Windows) | Copy all the text inside the selection (`Ctrl+Shift+C`), see below |
-| Scan QR code (Windows) | Read the QR codes in the selection and copy their text (one per line); with *Open links after scanning* on, an `http(s)` link also opens in the browser. Nothing found: the overlay stays open and says so |
-| Pin (Windows) | Keep the selection on screen on top of all windows, see below |
+| Copy text (Windows, macOS) | Copy all the text inside the selection (`Ctrl+Shift+C`, `⌘Shift+C` on macOS), see below |
+| Scan QR code | Read the QR codes in the selection and copy their text (one per line); with *Open links after scanning* on, an `http(s)` link also opens in the browser. Nothing found: the overlay stays open and says so |
+| Pin (Windows, macOS) | Keep the selection on screen on top of all windows, see below |
 | Copy / Save / Close | `Ctrl+C` / `Ctrl+S` / `Esc` |
 
 ### Keys
@@ -80,10 +102,12 @@ cargo build --release
 |---|---|
 | `Ctrl+C` or `Enter` | Copy the selection (with annotations) and close |
 | `Ctrl+S` | Save to the screenshots folder and close |
-| `Ctrl+Shift+C` | Copy the text inside the selection and close (Windows) |
+| `Ctrl+Shift+C` | Copy the text inside the selection and close (Windows; `⌘Shift+C` on macOS) |
 | `Esc` | Close without anything (while editing text, only cancels the text) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | Right-click before a selection exists | Close |
+
+On macOS use `⌘` instead of `Ctrl`.
 
 Annotations live on the frozen image in screen coordinates: moving or resizing the selection afterwards does not move them.
 The output is the selection crop at full physical resolution, the same pixels as on screen (per-monitor DPI aware, negative monitor
@@ -138,19 +162,20 @@ bubble) are copied wherever they happen to be in a frame; video and animation in
 differ only slightly, or look alike, can be confused when the content is very repetitive; the page's own scrollbar column is not stitched specially.
 Scrolling capture is **not available on Linux** (X11 or Wayland) in this version: the button, tray item, hotkey and settings row are absent there.
 
-## Pin (Windows only)
+## Pin (Windows and macOS)
 
 The **Pin** button keeps the selection (with its annotations) on screen in a small borderless window at the exact place it was taken
 from, on top of all other windows. Nothing is saved to disk. Handy with one monitor: pin what you need to retype, then work in the window
 underneath. The pinned window never takes the keyboard focus; drag it anywhere with the mouse. On hover it shows **Save** (saves it like
 the toolbar's Save) and **Unpin** (closes it). Several captures can be pinned at once; they disappear when Snapper exits.
 
-## Copy text (Windows only)
+## Copy text (Windows and macOS)
 
 The **Copy text** button (`Ctrl+Shift+C`) puts every piece of text inside the selection on the clipboard as plain text (`CF_UNICODETEXT`)
 and closes the overlay. A notice says how many lines were copied and how ("exact text" or "OCR"); with nothing found it says so and leaves
 the clipboard alone. The work runs off the UI thread (a typical region takes about 0.1 to 0.3 s); a read that takes longer than a second shows
 "Reading text...". The button, the key and this feature are absent on Linux.
+On macOS the text is always read by offline OCR (Apple Vision); the sources and rules below describe Windows.
 
 Two sources read the same region at the same time (`src/textcopy.rs`):
 
@@ -247,6 +272,7 @@ On Linux the same job is done by a Unix socket (`$XDG_RUNTIME_DIR/snapper.sock`,
 cargo run --release              # resident mode
 cargo run --release -- --settings
 cargo test --release
+bash package-macos.sh            # macOS on Apple Silicon: Snapper.app in target/release/Snapper-macos-arm64.tar.gz
 ```
 
 The ready exe is `target/release/Snapper.exe` (`target/release/Snapper` on Linux). `build.rs` embeds the icon, the version info and a Per-Monitor-V2 DPI manifest
@@ -255,7 +281,7 @@ Set `SNAPPER_DATA_DIR` to keep the config somewhere else (handy for tests; such 
 
 ## Release
 
-A `vX.Y.Z` tag runs `.github/workflows/release.yml`, which tests and builds on Windows and on Ubuntu 22.04 and publishes `Snapper-win-x64.zip` and `Snapper-linux-x64.tar.gz`
+A `vX.Y.Z` tag runs `.github/workflows/release.yml`, which tests and builds on Windows, Ubuntu 22.04 and macOS (Apple Silicon) and publishes `Snapper-win-x64.zip`, `Snapper-linux-x64.tar.gz` and `Snapper-macos-arm64.tar.gz`
 in one release (the version in `Cargo.toml` must match the tag). The NIMVORO launcher installs and updates the tool from that release.
 
 ## Screenshots
@@ -268,4 +294,4 @@ If you find this app useful, you can support its development: <https://donatello
 
 ## Updates
 
-Without the launcher, the **Update** button updates the app by itself: it downloads the release archive from GitHub, checks its SHA-256 against the digest GitHub publishes for the asset, swaps the files (the old ones become `*.old`, are removed on the next start, and any failure rolls back) and restarts. If the app folder is not writable, the release page opens instead. Settings and the launcher language marker are never replaced.
+Without the launcher, the **Update** button updates the app by itself: it downloads the release archive from GitHub, checks its SHA-256 against the digest GitHub publishes for the asset, swaps the files (the old ones become `*.old`, are removed on the next start, and any failure rolls back) and restarts. If the app folder is not writable, the release page opens instead. Settings and the launcher language marker are never replaced. On macOS there is no self-update (see [macOS](#macos)).

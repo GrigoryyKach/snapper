@@ -39,6 +39,7 @@ impl Rect {
         let r = rect(self.l.max(o.l), self.t.max(o.t), self.r.min(o.r), self.b.min(o.b));
         (r.r > r.l && r.b > r.t).then_some(r)
     }
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // X11 and Windows monitor layout
     pub fn union(&self, o: &Rect) -> Rect {
         rect(self.l.min(o.l), self.t.min(o.t), self.r.max(o.r), self.b.max(o.b))
     }
