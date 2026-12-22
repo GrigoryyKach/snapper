@@ -301,6 +301,16 @@ fn draw_crop_marks(painter: &Painter, sr: ERect) {
     }
 }
 
+/// The overlay keeps egui's own fonts, which lack the ⌘ of its hint and tooltips.
+#[cfg(target_os = "macos")]
+fn add_symbol_font(ctx: &egui::Context) {
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    let Ok(bytes) = std::fs::read("/System/Library/Fonts/Apple Symbols.ttf") else { return };
+    let families = [egui::FontFamily::Proportional, egui::FontFamily::Monospace]
+        .map(|family| InsertFontFamily { family, priority: FontPriority::Lowest });
+    ctx.add_font(FontInsert::new("symbols", egui::FontData::from_owned(bytes), families.to_vec()));
+}
+
 fn default_font() -> Option<FontArc> {
     let defs = egui::FontDefinitions::default();
     let d = defs.font_data.get("Ubuntu-Light")?;
@@ -311,6 +321,8 @@ fn default_font() -> Option<FontArc> {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, shot: Shot, lang: Lang, dir: PathBuf, color: u32, stroke: usize) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        #[cfg(target_os = "macos")]
+        add_symbol_font(&cc.egui_ctx);
         let vrect = shot.rect;
         let monitors = shot.monitors.clone();
         App {
@@ -1319,6 +1331,17 @@ mod tests {
             assert_eq!(Action::parse(a.name()), a);
         }
         assert_eq!(Action::parse("garbage"), Action::Cancel);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn overlay_fonts_have_the_command_sign() {
+        let ctx = egui::Context::default();
+        add_symbol_font(&ctx);
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        for font in [FontId::proportional(13.0), FontId::monospace(13.0)] {
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&font, '⌘')), "{:?}", font.family);
+        }
     }
 
     #[test]

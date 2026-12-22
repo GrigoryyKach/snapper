@@ -266,7 +266,9 @@ fn install_fonts(ctx: &egui::Context) {
 
     #[cfg(windows)]
     let dir = std::path::Path::new(r"C:\Windows\Fonts");
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let dir = std::path::Path::new("/System/Library/Fonts");
+    #[cfg(not(any(windows, target_os = "macos")))]
     let dir = std::path::Path::new("/usr/share/fonts");
     let mut load = |key: &str, file: &str| -> bool {
         match std::fs::read(dir.join(file)) {
@@ -279,8 +281,11 @@ fn install_fonts(ctx: &egui::Context) {
     };
     #[cfg(windows)]
     let (has_sym, has_emj) = (load("segsym", "seguisym.ttf"), load("segemj", "seguiemj.ttf"));
+    // macOS: Apple Symbols has the key signs (⌘) that the bundled fonts lack.
+    #[cfg(target_os = "macos")]
+    let (has_sym, has_emj) = (load("segsym", "Apple Symbols.ttf"), false);
     // Linux: system fonts with wide symbol coverage are the fallback.
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let (has_sym, has_emj) = {
         let mut try_load = |key: &str, name: &str| find_font(dir, name, 4).is_some_and(|p| load(key, &p.to_string_lossy()));
         (try_load("segsym", "NotoSansSymbols2-Regular.ttf"), try_load("segemj", "DejaVuSans.ttf"))
@@ -313,7 +318,7 @@ fn install_fonts(ctx: &egui::Context) {
 }
 
 /// Looks for a font file by name under `dir` (Linux: `/usr/share/fonts`, a few levels deep).
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn find_font(dir: &std::path::Path, name: &str, depth: u8) -> Option<std::path::PathBuf> {
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let path = entry.path();
@@ -808,6 +813,17 @@ pub fn icon_chevron(painter: &Painter, c: Pos2, col: Color32, open: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn command_sign_has_a_glyph() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        for font in [reg(13.0), medium(13.0), mono(13.0)] {
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&font, '⌘')), "{:?}", font.family);
+        }
+    }
 
     #[test]
     fn text_roles_reach_4_5_on_every_surface() {
