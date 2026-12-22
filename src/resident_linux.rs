@@ -156,6 +156,7 @@ pub fn portal_trigger(hk: &Hotkey) -> Option<String> {
 
 /// Wayland: binds the capture shortcut through the GlobalShortcuts portal (KDE and recent GNOME).
 /// Runs for the life of the process; on any failure the system-shortcut fallback in Settings stays.
+#[cfg(not(target_os="macos"))]
 fn spawn_portal_shortcut(tx: Sender<Msg>, trigger: String, hotkey_text: String) {
     use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
     use futures_util::StreamExt;
@@ -234,10 +235,32 @@ pub fn run(capture_on_start: bool) -> i32 {
         let ok = sys::send(if capture_on_start { "capture" } else { "settings" });
         return if ok { 0 } else { 1 };
     };
+    #[cfg(target_os="macos")]
+    return mac_run(listener,capture_on_start);
+    #[cfg(not(target_os="macos"))]
+    return linux_run(listener,capture_on_start);
+}
+
+#[cfg(target_os="macos")]
+include!("mac_resident.rs");
+
+#[cfg(not(target_os="macos"))]
+fn linux_run(listener: std::os::unix::net::UnixListener, capture_on_start:bool)->i32 {
     if gtk::init().is_err() {
         eprintln!("Snapper: cannot open the display (GTK init failed)");
         return 1;
     }
+    let mut st=setup(listener,capture_on_start);
+    let mut ids=Ids::of(&st.items);
+    gtk::glib::timeout_add_local(Duration::from_millis(40), move || {
+        if poll(&mut st, &mut ids) {gtk::glib::ControlFlow::Continue}
+        else {let _=std::fs::remove_file(sys::socket_path()); gtk::main_quit();gtk::glib::ControlFlow::Break}
+    });
+    gtk::main();
+    0
+}
+
+fn setup(listener:std::os::unix::net::UnixListener,capture_on_start:bool)->State{
     let first_run = !config::config_path().exists();
     let mut cfg = Config::load();
     let lang = i18n::resolve(cfg.language.as_deref());
@@ -274,9 +297,21 @@ pub fn run(capture_on_start: bool) -> i32 {
         &PredefinedMenuItem::separator(),
         &items.exit,
     ]);
-    let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip(t.tray_tip.replace("{hk}", &cfg.hotkey)).with_title("Snapper");
+    let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip(t.tray_tip.replace("{hk}", &crate::hotkey::label(&cfg.hotkey)));
+    #[cfg(not(target_os="macos"))]
+    let mut builder=builder.with_title("Snapper");
     if let Some(i) = load_icon() {
         builder = builder.with_icon(i);
+    }
+    #[cfg(target_os="macos")]
+    {
+        builder = builder.with_menu_on_left_click(false);
+        let sender=tx.clone();
+        tray_icon::TrayIconEvent::set_event_handler(Some(move |event| {
+            if matches!(event,tray_icon::TrayIconEvent::Click{button:tray_icon::MouseButton::Left,button_state:tray_icon::MouseButtonState::Up,..}){
+                let _=sender.send(Msg::Capture);
+            }
+        }));
     }
     let tray = builder.build().ok();
     if tray.is_none() {
@@ -303,27 +338,16 @@ pub fn run(capture_on_start: bool) -> i32 {
         update_item_visible: false,
     };
     register_hotkey(&mut st);
-    if first_run {
+    if first_run && !cfg!(target_os="macos") {
         let t = strings::tr(st.lang);
-        let body = if sys::is_wayland() { t.wl_text.split(':').next().unwrap_or("").to_string() } else { t.welcome_body.replace("{hk}", &st.cfg.hotkey) };
+        let body = if sys::is_wayland() { t.wl_text.split(':').next().unwrap_or("").to_string() } else { t.welcome_body.replace("{hk}", &crate::hotkey::label(&st.cfg.hotkey)) };
         notify(t.welcome_title, &body, None);
     }
     if st.cfg.check_updates {
         start_update_check(&mut st);
     }
 
-    let mut ids = Ids::of(&st.items);
-    gtk::glib::timeout_add_local(Duration::from_millis(40), move || {
-        if poll(&mut st, &mut ids) {
-            gtk::glib::ControlFlow::Continue
-        } else {
-            let _ = std::fs::remove_file(sys::socket_path());
-            gtk::main_quit();
-            gtk::glib::ControlFlow::Break
-        }
-    });
-    gtk::main();
-    0
+    st
 }
 
 struct Ids {
@@ -497,6 +521,7 @@ fn register_hotkey(s: &mut State) {
     if let (Some(m), Some(h)) = (&s.manager, s.hotkey.take()) {
         let _ = m.unregister(h);
     }
+    #[cfg(not(target_os="macos"))]
     if sys::is_wayland() {
         // No app-level global hotkeys on Wayland. Try the GlobalShortcuts portal once; Settings always
         // explains how to bind `Snapper --capture` as a fallback.
@@ -565,6 +590,10 @@ fn start_capture(s: &mut State) {
     }
     drop(shot);
     let Some(exe) = sys::exe_path() else { return };
+    #[cfg(target_os="macos")]
+    if let Some(frame)=crate::macos::overlay_frame(){
+        let _=std::fs::write(dir.join("frame.json"),serde_json::to_vec(&frame).unwrap());
+    }
     match Command::new(exe).arg("--overlay").arg(&dir).spawn() {
         Ok(child) => s.job = Some(Job { child, dir }),
         Err(e) => {
@@ -607,6 +636,43 @@ fn capture_done(s: &mut State, d: Done) {
             if crate::clipboard::copy_image(img).is_err() {
                 notify("Snapper", t.copy_failed, None);
             }
+        }
+        #[cfg(target_os="macos")]
+        Action::Pin => {
+            if crate::macos::pin(img,d.frame,t).is_err(){notify("Snapper", t.copy_failed, None);}
+        }
+        #[cfg(target_os="macos")]
+        Action::CopyText => {
+            let lang=s.lang;
+            static READING: AtomicBool = AtomicBool::new(false);
+            if READING.swap(true, Ordering::AcqRel) {
+                return notify("Snapper",t.text_busy,None);
+            }
+            let image=d.image.unwrap();
+            std::thread::spawn(move || {
+                let (done,wait) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    if matches!(wait.recv_timeout(std::time::Duration::from_secs(1)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+                        notify("Snapper",t.text_busy,None);
+                    }
+                });
+                let result = crate::macos::recognize(&image,lang);
+                let _ = done.send(());
+                let message = match result {
+                    Ok(text) if text.trim().is_empty() => t.text_none.to_string(),
+                    Ok(text) if crate::clipboard::copy_text(&text).is_ok() =>
+                        t.text_copied.replace("{n}", &lines_label(lang,text.lines().count())).replace("{m}",t.text_ocr),
+                    Ok(_) => t.copy_failed.to_string(),
+                    Err(_) => match lang.code() {
+                        "ru" => "Не удалось распознать текст",
+                        "uk" => "Не вдалося розпізнати текст",
+                        _ => "Text recognition failed",
+                    }.to_string(),
+                };
+                READING.store(false, Ordering::Release);
+                notify("Snapper",&message,None);
+            });
         }
         Action::Save => save_image(s, img),
         Action::Cancel | Action::Qr => {}
@@ -663,6 +729,7 @@ fn save_image(s: &mut State, img: &files::Image) {
 }
 
 /// Desktop notification. With a path, clicking it opens the folder of that file.
+#[cfg(not(target_os="macos"))]
 fn notify(title: &str, body: &str, reveal: Option<PathBuf>) {
     let (title, body) = (title.to_string(), body.to_string());
     std::thread::spawn(move || {

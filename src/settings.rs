@@ -151,6 +151,7 @@ impl App {
                 continue;
             }
             let mut mods = 0;
+            if cfg!(target_os="macos") && modifiers.mac_cmd { mods |= hotkey::MOD_WIN; }
             if modifiers.ctrl {
                 mods |= MOD_CONTROL;
             }
@@ -299,6 +300,15 @@ impl App {
             self.hotkey_rows(ui, p);
             self.scroll_row(ui, p);
         }
+        #[cfg(target_os="macos")]
+        if !crate::macos::has_access() {
+            theme::hint(ui,self.lang.pick("Allow Screen Recording for Snapper in System Settings, then restart it.",
+                "Разрешите Snapper запись экрана в системных настройках и перезапустите приложение.",
+                "Дозвольте Snapper запис екрана в системних параметрах і перезапустіть застосунок."),p);
+            if theme::button(ui,self.lang.pick("Request access","Запросить доступ","Запросити доступ"),Btn::Small,p).clicked(){
+                crate::macos::request_access();
+            }
+        }
         self.format_rows(ui, p);
     }
 
@@ -330,7 +340,7 @@ impl App {
 
     fn hotkey_rows(&mut self, ui: &mut Ui, p: &Pal) {
         let t = self.s();
-        let label = if self.recording { "\u{2026}".to_string() } else { self.cfg.hotkey.clone() };
+        let label = if self.recording { "\u{2026}".to_string() } else { hotkey::label(&self.cfg.hotkey) };
         if hotkey_line(ui, p, t.hotkey, t.hotkey_hint, t.record, &label, self.recording) {
             self.recording = true;
             self.recording_scroll = false;
@@ -365,6 +375,14 @@ impl App {
         theme::hint(ui, t.quick_pick, p);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+            #[cfg(target_os="macos")]
+            for spec in ["Ctrl+Alt+X","Shift+Win+2","Ctrl+Shift+S"] {
+                if theme::button(ui,&hotkey::label(spec),Btn::Small,p).clicked(){
+                    self.recording=false;
+                    self.set_hotkey(Hotkey::parse(spec).unwrap());
+                }
+            }
+            #[cfg(not(target_os="macos"))]
             for (label, mods) in [("Print Screen", 0), ("Ctrl+Print Screen", MOD_CONTROL), ("Shift+Print Screen", MOD_SHIFT), ("Alt+Print Screen", MOD_ALT)] {
                 if theme::button(ui, label, Btn::Small, p).clicked() {
                     self.recording = false;
@@ -372,8 +390,8 @@ impl App {
                 }
             }
         });
-        if self.cfg.hotkey != "PrintScreen" && theme::button(ui, t.reset, Btn::Link, p).clicked() {
-            self.cfg.hotkey = "PrintScreen".into();
+        if self.cfg.hotkey != Hotkey::default().format() && theme::button(ui, t.reset, Btn::Link, p).clicked() {
+            self.cfg.hotkey = Hotkey::default().format();
             self.hk_err = None;
             self.status = None;
             self.apply();
@@ -569,7 +587,7 @@ fn hotkey_line(ui: &mut Ui, p: &Pal, title: &str, hint: &str, record: &str, chip
     // Rows share the button label, so the title keeps their widget ids apart.
     ui.push_id(title, |ui| ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.set_width(w - 208.0);
+            ui.set_width(w - if cfg!(target_os="macos"){260.0}else{208.0});
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(title).font(theme::reg(14.0)).color(p.text));
             theme::hint(ui, hint, p);

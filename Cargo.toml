@@ -55,7 +55,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["x11", "wayland"] }
 dirs = "7.0.0"
 libc = "0.2"
@@ -80,3 +80,16 @@ panic = "abort"
 
 [dev-dependencies]
 qrcode = { version = "0.14", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dirs = "7"
+libc = "0.2"
+tray-icon = {version="0.26.1",default-features=false}
+global-hotkey = "0.7"
+arboard = "3"
+tiny-skia = "0.11"
+ab_glyph = "0.2"
+mac-notification-sys = "0.6.15"
+winit = {version="0.30",default-features=false}
+core-graphics = "0.23"
+tempfile = "3"

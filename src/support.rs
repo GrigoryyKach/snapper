@@ -81,7 +81,7 @@ pub fn open() {
     #[cfg(windows)]
     let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", URL]).creation_flags(CREATE_NO_WINDOW).spawn();
     #[cfg(not(windows))]
-    let _ = Command::new("xdg-open")
+    let _ = Command::new(if cfg!(target_os="macos") { "/usr/bin/open" } else { "xdg-open" })
         .arg(URL)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

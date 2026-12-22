@@ -16,7 +16,7 @@ pub const VK_SNAPSHOT: u32 = 0x2C;
 
 impl Default for Hotkey {
     fn default() -> Self {
-        Hotkey { mods: 0, vk: VK_SNAPSHOT }
+        if cfg!(target_os="macos") { Hotkey {mods:MOD_CONTROL|MOD_ALT,vk:88} } else { Hotkey { mods: 0, vk: VK_SNAPSHOT } }
     }
 }
 
@@ -152,4 +152,8 @@ mod tests {
             assert_eq!(Hotkey::parse(s).unwrap().format(), s);
         }
     }
+}
+
+pub fn label(spec:&str)->String{
+    if cfg!(target_os="macos") { spec.replace("Ctrl+","Control+").replace("Alt+","Option+").replace("Win+","Command+") } else { spec.to_owned() }
 }

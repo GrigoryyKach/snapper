@@ -101,7 +101,7 @@ impl Updater {
         let me = self.clone();
         std::thread::spawn(move || {
             let st = match selfupdate::fetch_latest(me.id, me.repo) {
-                Some(r) if is_newer(&r.tag, me.current) => {
+                Some(r) if is_newer(&r.tag, me.current) && (!cfg!(target_os="macos") || r.assets.iter().any(|a| a.name.ends_with("-macos-arm64.tar.gz"))) => {
                     let st = UpdateState::Available { version: r.tag.trim_start_matches('v').to_string(), url: r.html_url.clone() };
                     if let Ok(mut g) = me.release.lock() {
                         *g = Some(r);
@@ -136,7 +136,7 @@ impl Updater {
             return false;
         }
         let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from));
-        let writable = dir.as_deref().is_some_and(selfupdate::dir_writable);
+        let writable = !cfg!(target_os="macos") && dir.as_deref().is_some_and(selfupdate::dir_writable);
         match selfupdate::choose_route(launcher_path(), writable) {
             Route::Launcher(exe) => {
                 if let Some(f) = self.restart.before {
@@ -376,6 +376,7 @@ fn launcher_dir() -> Option<PathBuf> {
     }
     #[cfg(not(windows))]
     {
+        if cfg!(target_os="macos") { return Some(dirs::config_dir()?.join("NIMVORO")); }
         let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
             Some(x) => PathBuf::from(x),
             None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
@@ -419,7 +420,7 @@ fn open_url(url: &str) {
     #[cfg(windows)]
     let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).creation_flags(CREATE_NO_WINDOW).spawn();
     #[cfg(not(windows))]
-    let _ = Command::new("xdg-open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let _ = Command::new(if cfg!(target_os="macos") { "/usr/bin/open" } else { "xdg-open" }).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
 #[cfg(test)]
